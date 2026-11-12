@@ -69,7 +69,7 @@ mq.loop_start()
 app = FastAPI(title="Smart Agriculture")
 
 class Login(BaseModel): username: str; password: str
-class Cmd(BaseModel): device: str = "esp32-01"; mode: str | None = None; pump: bool | None = None
+class Cmd(BaseModel): device: str; mode: str | None = None; pump: bool | None = None
 
 @app.post("/api/login")
 def login(b: Login):
@@ -80,21 +80,34 @@ def login(b: Login):
 def rows(sql, *args):
     with lock: return [dict(r) for r in db.execute(sql, args).fetchall()]
 
+@app.get("/api/devices")
+def devices():
+    return [r["device"] for r in rows("SELECT DISTINCT device FROM readings ORDER BY device")]
+
 @app.get("/api/latest")
 def latest():
     out = rows("SELECT * FROM readings r WHERE ts=(SELECT MAX(ts) FROM readings WHERE device=r.device)")
     st = {s["device"]: s for s in rows("SELECT * FROM status")}
+    now = time.time()
     for r in out:
         r["online"] = bool(st.get(r["device"], {}).get("online", 0))
-        r["stale"] = time.time() - r["ts"] > OFFLINE_AFTER
+        r["age_s"] = int(now - r["ts"])
+        r["stale"] = now - r["ts"] > OFFLINE_AFTER
     return out
 
 @app.get("/api/readings")
-def readings(device: str = "esp32-01", hours: int = 24):
-    return rows("SELECT * FROM readings WHERE device=? AND ts>? ORDER BY ts", device, int(time.time()) - hours * 3600)
+def readings(device: str, hours: int = 24, points: int = 240):
+    """Dữ liệu biểu đồ đã gộp theo khoảng thời gian (trung bình), tối đa ~points điểm, để web luôn nhẹ."""
+    now = int(time.time()); since = now - hours * 3600
+    first = rows("SELECT MIN(ts) AS t FROM readings WHERE device=? AND ts>?", device, since)[0]["t"]
+    if first is None: return []
+    bucket = max(1, (now - first) // max(10, points))      # độ phân giải theo khoảng dữ liệu thực có
+    return rows("SELECT (ts/?)*? AS ts, AVG(temp) AS temp, AVG(hum) AS hum, AVG(soil) AS soil, AVG(lux) AS lux, "
+                "MAX(pump) AS pump, AVG(thr) AS thr FROM readings WHERE device=? AND ts>? GROUP BY ts/? ORDER BY ts",
+                bucket, bucket, device, since, bucket)
 
 @app.get("/api/events")
-def events(device: str = "esp32-01", limit: int = 50):
+def events(device: str, limit: int = 30):
     return rows("SELECT * FROM events WHERE device=? ORDER BY ts DESC LIMIT ?", device, limit)
 
 @app.get("/api/alerts")

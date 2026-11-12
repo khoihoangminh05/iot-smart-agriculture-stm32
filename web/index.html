@@ -1,53 +1,83 @@
 <!doctype html>
-<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Smart Agriculture – STM32</title>
+<link rel="stylesheet" href="style.css">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-<style>
-body{font-family:system-ui,sans-serif;margin:0;background:#f4f6f4;color:#1b2b1b}
-header{background:#2e7d32;color:#fff;padding:12px 16px;display:flex;justify-content:space-between;align-items:center}
-main{padding:16px;max-width:1000px;margin:auto}
-.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
-.card{background:#fff;border-radius:8px;padding:12px;box-shadow:0 1px 3px #0002}
-.card b{font-size:1.6em;display:block}
-.alert{background:#ffebee;color:#b71c1c;padding:8px 12px;border-radius:6px;margin:8px 0}
-button{padding:8px 14px;border:0;border-radius:6px;background:#2e7d32;color:#fff;cursor:pointer;margin-right:6px}
-button.off{background:#c62828} table{width:100%;border-collapse:collapse;background:#fff}
-td,th{padding:6px;border-bottom:1px solid #eee;text-align:left;font-size:.9em}
-</style></head><body>
-<header><b>Smart Agriculture – Nhóm STM32</b><span id="conn"></span></header>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo">🌱</span><div><b>Smart Agriculture</b><small>Nhóm STM32 · IT4735</small></div></div>
+  <div class="top-right">
+    <select id="device" aria-label="Thiết bị"></select>
+    <span id="conn" class="badge off">Chưa có dữ liệu</span>
+    <button id="loginBtn" class="ghost">Đăng nhập</button>
+  </div>
+</header>
+
 <main>
-<div id="alerts"></div>
-<div class="cards" id="cards"></div>
-<h3>Điều khiển (cần đăng nhập)</h3>
-<div id="ctl">
-  <span id="loginbox"><input id="u" placeholder="user" value="admin"> <input id="p" type="password" placeholder="mật khẩu"> <button onclick="login()">Đăng nhập</button></span>
-  <button onclick="cmd({mode:'auto'})">Auto</button><button onclick="cmd({mode:'manual'})">Manual</button>
-  <button onclick="cmd({pump:true})">Bật bơm</button><button class="off" onclick="cmd({pump:false})">Tắt bơm</button>
-  <span id="msg"></span>
-</div>
-<h3>Biểu đồ <select id="range" onchange="load()"><option value="1">1 giờ</option><option value="24" selected>24 giờ</option><option value="168">7 ngày</option><option value="720">30 ngày</option></select></h3>
-<canvas id="chart" height="110"></canvas>
-<h3>Nhật ký bật/tắt bơm (kèm Luật kích hoạt)</h3>
-<table><thead><tr><th>Thời gian</th><th>Bơm</th><th>Chế độ</th><th>Luật</th><th>Đất %</th><th>Ngưỡng</th></tr></thead><tbody id="events"></tbody></table>
+  <div id="alerts"></div>
+
+  <section class="tiles">
+    <article class="tile"><span class="lbl">Nhiệt độ không khí</span><div class="val"><b id="vTemp">–</b><i>°C</i></div></article>
+    <article class="tile"><span class="lbl">Độ ẩm không khí</span><div class="val"><b id="vHum">–</b><i>%</i></div></article>
+    <article class="tile">
+      <span class="lbl">Độ ẩm đất</span><div class="val"><b id="vSoil">–</b><i>%</i></div>
+      <div class="meter"><div id="soilFill"></div><span id="thrTick" title="Ngưỡng tưới hiện tại"></span></div>
+      <small id="thrText" class="muted">Ngưỡng tưới: –</small>
+    </article>
+    <article class="tile"><span class="lbl">Cường độ ánh sáng</span><div class="val"><b id="vLux">–</b><i>lux</i></div></article>
+  </section>
+
+  <section class="grid2">
+    <article class="card pump">
+      <h2>Máy bơm</h2>
+      <div id="pumpState" class="pump-state off"><span class="dot"></span><b id="pumpText">–</b></div>
+      <p id="ruleText" class="rule">–</p>
+      <div class="seg" role="group" aria-label="Chế độ">
+        <button id="modeAuto" data-mode="auto">Tự động</button>
+        <button id="modeManual" data-mode="manual">Thủ công</button>
+      </div>
+      <div class="row">
+        <button id="pumpOn" class="primary">Bật bơm</button>
+        <button id="pumpOff" class="danger">Tắt bơm</button>
+      </div>
+      <p id="cmdMsg" class="muted">Cần đăng nhập để điều khiển.</p>
+    </article>
+
+    <article class="card">
+      <div class="card-head">
+        <h2>Lịch sử</h2>
+        <div class="tabs" id="range">
+          <button data-h="1">1 giờ</button><button data-h="24" class="on">24 giờ</button><button data-h="168">7 ngày</button><button data-h="720">30 ngày</button>
+        </div>
+      </div>
+      <div class="chart-wrap"><canvas id="chartEnv"></canvas></div>
+      <div class="chart-wrap short"><canvas id="chartSoil"></canvas></div>
+      <p id="chartMsg" class="muted"></p>
+    </article>
+  </section>
+
+  <section class="card">
+    <h2>Nhật ký bật/tắt bơm <small class="muted">(kèm Luật kích hoạt)</small></h2>
+    <div class="table-wrap">
+      <table><thead><tr><th>Thời gian</th><th>Bơm</th><th>Chế độ</th><th>Luật</th><th>Giải thích</th><th>Đất</th><th>Ngưỡng</th></tr></thead><tbody id="events"></tbody></table>
+    </div>
+    <p id="eventsEmpty" class="muted" hidden>Chưa có lần bật/tắt nào.</p>
+  </section>
 </main>
-<script>
-let token=null, chart;
-const $=id=>document.getElementById(id), fmt=t=>new Date(t*1000).toLocaleString('vi-VN');
-async function login(){
-  const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:$('u').value,password:$('p').value})});
-  if(r.ok){token=(await r.json()).token;$('msg').textContent='Đã đăng nhập'}else $('msg').textContent='Sai thông tin'}
-async function cmd(b){
-  if(!token){$('msg').textContent='Hãy đăng nhập trước';return}
-  const r=await fetch('/api/cmd',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(b)});
-  $('msg').textContent=r.ok?'Đã gửi '+JSON.stringify(b):'Lỗi '+r.status}
-async function load(){
-  const [lat,al,ev,rd]=await Promise.all(['/api/latest','/api/alerts','/api/events','/api/readings?hours='+$('range').value].map(u=>fetch(u).then(r=>r.json())));
-  $('alerts').innerHTML=al.map(a=>`<div class="alert">⚠ ${a.device}: ${a.msg}</div>`).join('');
-  $('cards').innerHTML=lat.flatMap(d=>[['Nhiệt độ',d.temp+' °C'],['Độ ẩm KK',d.hum+' %'],['Độ ẩm đất',d.soil+' %'],['Ánh sáng',d.lux+' lux'],['Bơm',(d.pump?'BẬT':'TẮT')+' ('+d.mode+')'],['Luật',d.rule||'-'],['Ngưỡng',d.thr??'-']]).map(([k,v])=>`<div class="card">${k}<b>${v}</b></div>`).join('');
-  $('conn').textContent=lat.length&&lat[0].online&&!lat[0].stale?'● Online':'○ Offline';
-  $('events').innerHTML=ev.map(e=>`<tr><td>${fmt(e.ts)}</td><td>${e.pump?'BẬT':'TẮT'}</td><td>${e.mode}</td><td>${e.rule}</td><td>${e.soil}</td><td>${e.thr??'-'}</td></tr>`).join('');
-  const ds=(k,l)=>({label:l,data:rd.map(r=>r[k]),pointRadius:0,tension:.3});
-  const data={labels:rd.map(r=>new Date(r.ts*1000).toLocaleTimeString('vi-VN')),datasets:[ds('temp','Nhiệt độ'),ds('hum','Độ ẩm KK'),ds('soil','Độ ẩm đất'),ds('thr','Ngưỡng')]};
-  if(chart){chart.data=data;chart.update()}else chart=new Chart($('chart'),{type:'line',data})}
-load();setInterval(load,5000);
-</script></body></html>
+
+<dialog id="loginDlg">
+  <form method="dialog" id="loginForm">
+    <h3>Đăng nhập quản trị</h3>
+    <label>Tài khoản <input id="u" autocomplete="username" value="admin"></label>
+    <label>Mật khẩu <input id="p" type="password" autocomplete="current-password"></label>
+    <p id="loginMsg" class="err"></p>
+    <div class="row"><button value="cancel" class="ghost">Hủy</button><button id="loginGo" class="primary" value="ok">Đăng nhập</button></div>
+  </form>
+</dialog>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,6 +1,8 @@
 """Thuật toán ngưỡng tưới động (bản tham chiếu Python).
 Cùng logic sẽ được port sang C++ trên ESP32. Mỗi quyết định trả về Rule ID để ghi nhật ký."""
 
+import math
+
 BASE_THR = 35.0      # % độ ẩm đất cơ sở
 HYST = 5.0           # trễ: tắt bơm khi soil > ngưỡng + HYST
 CRITICAL = 15.0      # dưới mức này bơm bật bất kể luật khác
@@ -23,7 +25,7 @@ def dynamic_threshold(temp, hum):
         thr += clamp((50 - hum) * 0.15, 0, 5)      # không khí khô -> tưới sớm hơn
     elif hum > 80:
         thr -= clamp((hum - 80) * 0.25, 0, 5)      # ẩm cao -> giảm tưới
-    return round(clamp(thr, 25, 60), 1)
+    return math.floor(clamp(thr, 25, 60) * 10 + 0.5) / 10     # làm tròn giống firmware C++ (agri_logic.h)
 
 
 def decide(soil, temp, hum, lux, pump_on, run_s, idle_s):

@@ -23,3 +23,11 @@ docs/screenshots/full.png
 Thumbs.db
 .vscode/
 .idea/
+docs/screenshots/Screenshot*.png
+
+# Tài liệu nháp / file chẩn đoán chỉ dùng nội bộ (vẫn giữ trên máy, không đưa lên GitHub)
+KE_HOACH_CHECKPOINT1.md
+docs/SLIDES.md
+docs/HUONG_DAN_THAO_TAC.md
+firmware/wokwi/wifi_test.ino
+firmware/wokwi/mqtt_test.ino

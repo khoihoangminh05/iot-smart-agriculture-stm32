@@ -1,0 +1,40 @@
+:root{--g:#2e7d32;--g-d:#1b5e20;--g-l:#e8f5e9;--red:#c62828;--bg:#f4f6f5;--card:#fff;--tx:#1d2a1f;--mut:#6b7a6e;--bd:#e3e8e4;--or:#ef6c00}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;background:var(--card);border-bottom:1px solid var(--bd);padding:10px 20px;position:sticky;top:0;z-index:5}
+.brand{display:flex;align-items:center;gap:10px}.brand .logo{font-size:26px}.brand b{display:block;font-size:17px}.brand small{color:var(--mut)}
+.top-right{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+select,input{font:inherit;padding:7px 10px;border:1px solid var(--bd);border-radius:8px;background:#fff}
+button{font:inherit;cursor:pointer;border:1px solid transparent;border-radius:8px;padding:8px 14px;background:#fff;color:var(--tx)}
+button.primary{background:var(--g);color:#fff}button.primary:hover:not(:disabled){background:var(--g-d)}
+button.danger{background:var(--red);color:#fff}button.ghost{border-color:var(--bd)}
+button:disabled{opacity:.45;cursor:not-allowed}
+.badge{padding:4px 10px;border-radius:99px;font-size:13px;font-weight:600}.badge.on{background:var(--g-l);color:var(--g-d)}.badge.off{background:#fdecea;color:var(--red)}
+main{max-width:1180px;margin:0 auto;padding:18px 20px 40px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-bottom:14px}
+.tile,.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:16px}
+.lbl{color:var(--mut);font-size:13px}.val{display:flex;align-items:baseline;gap:6px;margin-top:4px}.val b{font-size:38px;line-height:1}.val i{font-style:normal;color:var(--mut)}
+.meter{position:relative;height:8px;border-radius:99px;background:#e9efea;margin:12px 0 6px}.meter #soilFill{height:100%;border-radius:99px;background:var(--g);width:0;transition:width .4s}
+.meter #thrTick{position:absolute;top:-4px;width:3px;height:16px;border-radius:2px;background:var(--or);left:0}
+.muted{color:var(--mut)}small.muted{font-weight:400}
+.grid2{display:grid;grid-template-columns:320px 1fr;gap:14px;margin-bottom:14px}
+@media(max-width:860px){.grid2{grid-template-columns:1fr}}
+h2{margin:0 0 10px;font-size:17px}
+.card-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.tabs{display:flex;gap:4px}.tabs button{padding:5px 10px;border-color:var(--bd);font-size:13px}.tabs button.on{background:var(--g);color:#fff}
+.chart-wrap{position:relative;height:210px}.chart-wrap.short{height:150px;margin-top:6px}
+.pump-state{display:flex;align-items:center;gap:10px;padding:14px;border-radius:12px;background:#f1f3f2;font-size:20px}
+.pump-state .dot{width:14px;height:14px;border-radius:50%;background:#9aa39c}
+.pump-state.on{background:var(--g-l);color:var(--g-d)}.pump-state.on .dot{background:var(--g);box-shadow:0 0 0 5px rgba(46,125,50,.2)}
+.rule{margin:10px 0;color:var(--mut);min-height:40px}.rule b{color:var(--tx)}
+.seg{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--bd);border-radius:10px;overflow:hidden;margin-bottom:10px}
+.seg button{border-radius:0;border:0;background:#fff}.seg button.on{background:var(--g);color:#fff}
+.row{display:flex;gap:8px}.row button{flex:1}
+.table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;color:var(--mut);font-weight:600;padding:8px;border-bottom:1px solid var(--bd);white-space:nowrap}td{padding:8px;border-bottom:1px solid #f0f3f1}
+.tag{padding:2px 8px;border-radius:99px;font-size:12px;font-weight:600}.tag.on{background:var(--g-l);color:var(--g-d)}.tag.off{background:#eceff1;color:#455a64}
+code{background:#f1f3f2;padding:1px 6px;border-radius:5px;font-size:12.5px}
+.alert{background:#fdecea;color:#8e1b1b;border:1px solid #f5c2c0;padding:9px 14px;border-radius:10px;margin-bottom:8px}
+dialog{border:0;border-radius:14px;padding:20px;box-shadow:0 10px 40px rgba(0,0,0,.25);width:min(360px,92vw)}dialog::backdrop{background:rgba(0,0,0,.35)}
+dialog label{display:block;margin:10px 0 0;color:var(--mut);font-size:13px}dialog input{width:100%;margin-top:4px}
+.err{color:var(--red);min-height:20px;margin:6px 0}

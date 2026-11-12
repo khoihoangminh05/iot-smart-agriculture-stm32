@@ -1,41 +1,41 @@
 # Smart Agriculture – Nhóm STM32
 
 ```
-simulator/  giả lập ESP32 + thuật toán ngưỡng động (dynamic_threshold.py, có test)
-firmware/   wokwi/: sketch.ino + diagram.json cho ESP32 trên Wokwi (CHƯA kiểm thử, xem bên dưới)
+simulator/  bản Python của thuật toán + trình phát dữ liệu thử (công cụ kiểm thử)
+firmware/   wokwi/: sketch.ino, agri_logic.h, diagram.json cho ESP32 trên Wokwi (chưa chạy thử trên Wokwi)
 backend/    FastAPI: MQTT -> SQLite, REST + JWT
 web/        dashboard (Chart.js), backend tự phục vụ
 infra/      docker-compose Mosquitto (broker local, chưa TLS)
 tests/      e2e_check.py – kiểm tra đầu–cuối
-docs/       SLIDES.md (nội dung), build_slides.py -> Checkpoint1_NhomSTM32.pptx (dựng từ template/hust_template.pptx), screenshots/
+docs/       build_slides.py -> Checkpoint1_STM32_v2.pptx (dựng từ template/hust_template.pptx), screenshots/
 ```
 
-## Chạy trên Windows (đã kiểm chứng)
-Cần `pip install -r backend/requirements.txt`. Mở 2 cửa sổ cmd/PowerShell:
+## Thiết bị: mạch ảo trên Wokwi (cách chạy thật nhất khi chưa có phần cứng)
+1. wokwi.com → New Project → ESP32 (Arduino). Dán nội dung `firmware/wokwi/sketch.ino`, `diagram.json`, `libraries.txt`; thêm file mới `agri_logic.h` (nút ▾ cạnh các tab) và dán nội dung tương ứng.
+2. Nhấn Play. Serial Monitor phải hiện `[MQTT] connected`, rồi mỗi 5 giây một dòng JSON.
+3. Chạy backend (bên dưới). Dashboard `http://localhost:8000` sẽ có thiết bị `esp32-wokwi`.
+4. Tương tác: bấm biến trở để đổi độ ẩm đất, bấm DHT22 để đổi nhiệt độ/độ ẩm; LED xanh (bơm) bật/tắt theo luật. Trên web: đăng nhập, chọn Thủ công, bật/tắt bơm → LED đổi trong vài giây.
+Wokwi không với được `localhost` nên dùng broker công cộng `broker.hivemq.com` (cùng `TOPIC_ROOT` với backend). `DEMO_MODE 1` rút ngắn thời gian chạy/nghỉ bơm để quan sát; `DEMO_MODE 0` là thông số thật (báo cáo mỗi 5 phút).
 
+## Backend + web (Windows, đã kiểm chứng)
+Cần `pip install -r backend/requirements.txt`:
 ```bat
-:: 1. backend + web  -> http://localhost:8000   (broker công cộng, tiền tố topic riêng)
 cd backend
 set MQTT_HOST=broker.hivemq.com
 set TOPIC_ROOT=stm32nhom02/agri
+set OFFLINE_AFTER_S=30
 python -m uvicorn app:app --port 8000
-
-:: 2. thiết bị giả lập
-cd simulator
-python esp32_sim.py --host broker.hivemq.com --root stm32nhom02/agri --interval 2
 ```
-- Thử mất mạng/đệm: thêm `--offline-after 20 --offline-for 30`.
-- Kiểm tra đầu–cuối (khi 2 tiến trình trên đang chạy): `python tests\e2e_check.py` → 9 dòng PASS.
-- Test thuật toán: `cd simulator && python test_dynamic_threshold.py`.
-- Broker local thay cho HiveMQ: `docker compose -f infra/docker-compose.yml up`, bỏ `MQTT_HOST`/`--host` (mặc định `localhost`).
-- Đăng nhập dashboard: admin / admin. Đặt `ADMIN_PASSWORD`, `JWT_SECRET` qua biến môi trường khi chạy thật.
-- Lưu ý: broker công cộng ai cũng đọc/ghi được topic; chỉ dùng để demo.
+Mở `http://localhost:8000`. Đăng nhập: admin / admin (đổi bằng `ADMIN_PASSWORD`, `JWT_SECRET` khi chạy thật). `OFFLINE_AFTER_S` = sau bao lâu không có dữ liệu thì báo mất tín hiệu (mặc định 660 giây cho chu kỳ 5 phút).
 
-## Firmware Wokwi (chưa kiểm thử)
-Tạo project ESP32 mới trên wokwi.com, dán 3 file trong `firmware/wokwi/`. Cùng tiền tố topic và schema JSON với simulator nên backend dùng được cho cả hai (device `esp32-wokwi`; muốn điều khiển từ web thì gửi `device` tương ứng trong `/api/cmd`). Chưa có phần nào được biên dịch; nếu lỗi cú pháp/thư viện thì sửa theo thông báo của Wokwi.
+## Công cụ kiểm thử (không phải thiết bị)
+- `simulator/esp32_sim.py`: trình phát dữ liệu thử bằng Python để kiểm tra phía server khi chưa có mạch (`python esp32_sim.py --host broker.hivemq.com --root stm32nhom02/agri --interval 2`; thêm `--offline-after 20 --offline-for 20` để thử đệm khi mất mạng). Số đo là sóng hình sin giả, KHÔNG phải cảm biến.
+- `tests/e2e_check.py`: 9 kiểm tra đầu–cuối trên backend đang chạy (cần có thiết bị hoặc trình phát thử đang gửi dữ liệu).
+- `simulator/test_dynamic_threshold.py`: 7 test thuật toán Python.
+- `tests/compare_logic.py`: biên dịch `firmware/wokwi/agri_logic.h` bằng g++ và đối chiếu với bản Python trên 30.000 ca ngẫu nhiên (đang khớp 100%).
 
 ## Chưa làm
-TLS cho MQTT, Deep Sleep, đệm vào flash (hiện đệm trong RAM), mật khẩu băm, Docker cho backend, biểu đồ theo tuần/tháng đã có API nhưng chưa có dữ liệu thật dài ngày, dashboard chỉ điều khiển thiết bị `esp32-01` (cố định trong `web/index.html`).
+Firmware chưa được biên dịch bằng toolchain ESP32 và chưa chạy trên Wokwi (mới kiểm tra cú pháp bằng thư viện giả và đối chiếu thuật toán với Python); TLS cho MQTT; Deep Sleep; đệm vào flash (hiện đệm trong RAM); mật khẩu băm; Docker cho backend; phần cứng thật.
 
 ## Dựng lại slide
 `cd docs && python build_slides.py` (cần `pip install python-pptx Pillow`). Điền `REPO_URL` trong script khi có repo; ảnh `screenshots/dashboard.png`, `events.png` tự được chèn.
