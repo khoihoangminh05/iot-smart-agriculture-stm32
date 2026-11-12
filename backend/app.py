@@ -1,0 +1,115 @@
+"""Backend: MQTT subscriber -> SQLite; REST API có JWT (HS256 tự cài, không cần thư viện thêm); phục vụ web.
+Chạy: JWT_SECRET=... ADMIN_PASSWORD=... uvicorn app:app --port 8000
+Biến môi trường: MQTT_HOST, MQTT_PORT, DB_PATH, OFFLINE_AFTER_S (mặc định 2 chu kỳ của chu kỳ 300 s)."""
+import base64, hashlib, hmac, json, os, sqlite3, threading, time
+import paho.mqtt.client as mqtt
+from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+SECRET = os.environ.get("JWT_SECRET", "dev-only-change-me")
+ADMIN = (os.environ.get("ADMIN_USER", "admin"), os.environ.get("ADMIN_PASSWORD", "admin"))
+DB = os.environ.get("DB_PATH", "agri.db")
+TOPIC_ROOT = os.environ.get("TOPIC_ROOT", "agri")
+OFFLINE_AFTER = float(os.environ.get("OFFLINE_AFTER_S", 660))
+lock = threading.Lock()
+db = sqlite3.connect(DB, check_same_thread=False)
+db.executescript("""
+CREATE TABLE IF NOT EXISTS readings(device TEXT, ts INTEGER, temp REAL, hum REAL, soil REAL, lux REAL, pump INTEGER, mode TEXT, rule TEXT, thr REAL, UNIQUE(device, ts));
+CREATE TABLE IF NOT EXISTS events(device TEXT, ts INTEGER, pump INTEGER, mode TEXT, rule TEXT, soil REAL, thr REAL);
+CREATE TABLE IF NOT EXISTS status(device TEXT PRIMARY KEY, online INTEGER, ts INTEGER);
+""")
+db.row_factory = sqlite3.Row
+
+
+# ---------- JWT HS256 ----------
+def b64(b): return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
+def unb64(s): return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
+def sign(data): return b64(hmac.new(SECRET.encode(), data.encode(), hashlib.sha256).digest())
+
+def make_token(user, ttl=3600):
+    head = b64(json.dumps({"alg": "HS256", "typ": "JWT"}).encode())
+    body = b64(json.dumps({"sub": user, "exp": int(time.time()) + ttl}).encode())
+    return f"{head}.{body}.{sign(head + '.' + body)}"
+
+def auth(authorization: str = Header(default="")):
+    try:
+        head, body, sig = authorization.removeprefix("Bearer ").split(".")
+        ok = hmac.compare_digest(sig, sign(f"{head}.{body}")) and json.loads(unb64(body))["exp"] > time.time()
+    except Exception:
+        ok = False
+    if not ok:
+        raise HTTPException(401, "Token không hợp lệ hoặc đã hết hạn")
+
+
+# ---------- MQTT ----------
+def on_message(_c, _u, msg):
+    try:
+        d = json.loads(msg.payload)
+    except ValueError:
+        return
+    kind = msg.topic.rsplit("/", 1)[-1]
+    dev = msg.topic.split("/")[-2]
+    with lock:
+        if kind == "telemetry":
+            db.execute("INSERT OR IGNORE INTO readings VALUES(?,?,?,?,?,?,?,?,?,?)", (dev, d["ts"], d["temp"], d["hum"], d["soil"], d["lux"], d["pump"], d["mode"], d.get("rule"), d.get("thr")))
+        elif kind == "event":
+            db.execute("INSERT INTO events VALUES(?,?,?,?,?,?,?)", (dev, d["ts"], d["pump"], d["mode"], d.get("rule"), d["soil"], d.get("thr")))
+        elif kind == "status":
+            db.execute("INSERT OR REPLACE INTO status VALUES(?,?,?)", (dev, int(d["online"]), int(time.time())))
+        db.commit()
+
+mq = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="backend")
+mq.on_message = on_message
+mq.on_connect = lambda c, *a: c.subscribe([(f"{TOPIC_ROOT}/+/telemetry", 1), (f"{TOPIC_ROOT}/+/event", 1), (f"{TOPIC_ROOT}/+/status", 1)])
+mq.connect_async(os.environ.get("MQTT_HOST", "localhost"), int(os.environ.get("MQTT_PORT", 1883)))
+mq.loop_start()
+
+# ---------- API ----------
+app = FastAPI(title="Smart Agriculture")
+
+class Login(BaseModel): username: str; password: str
+class Cmd(BaseModel): device: str = "esp32-01"; mode: str | None = None; pump: bool | None = None
+
+@app.post("/api/login")
+def login(b: Login):
+    if (b.username, b.password) != ADMIN:
+        raise HTTPException(401, "Sai tài khoản hoặc mật khẩu")
+    return {"token": make_token(b.username)}
+
+def rows(sql, *args):
+    with lock: return [dict(r) for r in db.execute(sql, args).fetchall()]
+
+@app.get("/api/latest")
+def latest():
+    out = rows("SELECT * FROM readings r WHERE ts=(SELECT MAX(ts) FROM readings WHERE device=r.device)")
+    st = {s["device"]: s for s in rows("SELECT * FROM status")}
+    for r in out:
+        r["online"] = bool(st.get(r["device"], {}).get("online", 0))
+        r["stale"] = time.time() - r["ts"] > OFFLINE_AFTER
+    return out
+
+@app.get("/api/readings")
+def readings(device: str = "esp32-01", hours: int = 24):
+    return rows("SELECT * FROM readings WHERE device=? AND ts>? ORDER BY ts", device, int(time.time()) - hours * 3600)
+
+@app.get("/api/events")
+def events(device: str = "esp32-01", limit: int = 50):
+    return rows("SELECT * FROM events WHERE device=? ORDER BY ts DESC LIMIT ?", device, limit)
+
+@app.get("/api/alerts")
+def alerts():
+    out = []
+    for r in latest():
+        if r["stale"] or not r["online"]: out.append({"device": r["device"], "type": "OFFLINE", "msg": "Mất tín hiệu thiết bị"})
+        if r["temp"] > 40: out.append({"device": r["device"], "type": "HIGH_TEMP", "msg": f"Nhiệt độ cao {r['temp']}°C"})
+        if r["soil"] < 15: out.append({"device": r["device"], "type": "SOIL_CRITICAL", "msg": f"Đất quá khô {r['soil']}%"})
+    return out
+
+@app.post("/api/cmd", dependencies=[Depends(auth)])
+def cmd(c: Cmd):
+    payload = {k: v for k, v in {"mode": c.mode, "pump": c.pump}.items() if v is not None}
+    mq.publish(f"{TOPIC_ROOT}/{c.device}/cmd", json.dumps(payload), qos=1)
+    return {"sent": payload}
+
+app.mount("/", StaticFiles(directory=os.path.join(os.path.dirname(__file__), "..", "web"), html=True), name="web")

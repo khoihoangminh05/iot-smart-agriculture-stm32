@@ -1,0 +1,6 @@
+# Broker MQTT cho giai đoạn đầu (chưa TLS). TLS 8883 sẽ bổ sung ở bước sau.
+services:
+  mosquitto:
+    image: eclipse-mosquitto:2
+    ports: ["1883:1883"]
+    volumes: ["./mosquitto.conf:/mosquitto/config/mosquitto.conf:ro"]

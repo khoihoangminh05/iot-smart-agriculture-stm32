@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "author": "Nhom STM32 - Smart Agriculture",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "board-esp32-devkit-c-v4", "id": "esp", "top": 0, "left": 0, "attrs": {} },
+    { "type": "wokwi-dht22", "id": "dht1", "top": -48, "left": 230, "attrs": { "temperature": "28", "humidity": "55" } },
+    { "type": "wokwi-potentiometer", "id": "soil", "top": 110, "left": 230, "attrs": {} },
+    { "type": "wokwi-photoresistor-sensor", "id": "ldr1", "top": 230, "left": 230, "attrs": {} },
+    { "type": "wokwi-led", "id": "pump", "top": -80, "left": -150, "attrs": { "color": "blue" } },
+    { "type": "wokwi-resistor", "id": "r1", "top": 20, "left": -180, "rotate": 90, "attrs": { "value": "220" } }
+  ],
+  "connections": [
+    [ "esp:TX", "$serialMonitor:RX", "", [] ],
+    [ "esp:RX", "$serialMonitor:TX", "", [] ],
+    [ "dht1:VCC", "esp:3V3", "red", [] ],
+    [ "dht1:SDA", "esp:15", "green", [] ],
+    [ "dht1:GND", "esp:GND.2", "black", [] ],
+    [ "soil:VCC", "esp:3V3", "red", [] ],
+    [ "soil:SIG", "esp:34", "orange", [] ],
+    [ "soil:GND", "esp:GND.2", "black", [] ],
+    [ "ldr1:VCC", "esp:3V3", "red", [] ],
+    [ "ldr1:AO", "esp:35", "purple", [] ],
+    [ "ldr1:GND", "esp:GND.2", "black", [] ],
+    [ "pump:A", "esp:32", "blue", [] ],
+    [ "pump:C", "r1:1", "black", [] ],
+    [ "r1:2", "esp:GND.1", "black", [] ]
+  ],
+  "dependencies": {}
+}

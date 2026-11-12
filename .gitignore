@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Dữ liệu chạy thử (sinh ra khi chạy backend)
+*.db
+*.log
+
+# Slide: file mẫu HUST (21 MB) và bản dựng (19 MB) - dựng lại bằng docs/build_slides.py
+docs/template/
+docs/*.pptx
+docs/screenshots/full.png
+
+# Biến môi trường / khóa bí mật
+.env
+*.pem
+*.key
+
+# Hệ điều hành / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
