@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Sơ đồ phần cứng - Smart Agriculture (nhóm STM32)</title>
+<style>
+  body{font-family:Calibri,Arial,sans-serif;max-width:1000px;margin:24px auto;padding:0 16px;color:#222;line-height:1.5}
+  h1{font-size:24px;margin-bottom:4px} h2{font-size:19px;border-bottom:2px solid #2c5f2d;padding-bottom:4px;margin-top:36px}
+  .note{background:#fff7e0;border-left:4px solid #e0a800;padding:8px 12px;margin:12px 0;font-size:14px}
+  .warn{background:#fde8e8;border-left:4px solid #c0392b;padding:8px 12px;margin:12px 0;font-size:14px}
+  table{border-collapse:collapse;width:100%;font-size:14px;margin:10px 0}
+  th,td{border:1px solid #bbb;padding:5px 8px;text-align:left} th{background:#e8f0e8}
+  svg{width:100%;height:auto;border:1px solid #ddd;border-radius:6px;background:#fafafa}
+  svg text{font-family:Calibri,Arial,sans-serif}
+  code{background:#eee;padding:1px 4px;border-radius:3px}
+  ol li{margin-bottom:4px}
+</style>
+</head>
+<body>
+<h1>Smart Agriculture – sơ đồ thiết kế, cách lắp, cách hoạt động</h1>
+<div>Một node ESP32, cấp nguồn bằng USB, không dùng pin. Chân GPIO lấy theo <code>firmware/wokwi/sketch.ino</code> (v14, <code>REAL_HW 1</code>).</div>
+<div class="note"><b>Trạng thái (25/12/2026):</b> đã lắp và chạy thực nghiệm T1–T5 trên mạch thật. Hiệu chuẩn đất đo trong không khí và cốc nước: <code>SOIL_RAW_DRY=2257</code>, <code>SOIL_RAW_WET=816</code>; chưa hiệu chuẩn trong đất thật.</div>
+
+<h2>1. Kiến trúc tổng thể</h2>
+<svg viewBox="0 0 960 330" xmlns="http://www.w3.org/2000/svg">
+  <defs><marker id="a" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#444"/></marker></defs>
+  <g stroke="#444" stroke-width="1.6" fill="none" marker-end="url(#a)">
+    <path d="M190 70 H290"/><path d="M190 140 H290"/><path d="M190 210 H290"/>
+    <path d="M470 120 V215"/><path d="M470 250 H560" />
+    <path d="M630 140 H700"/><path d="M830 100 V60 H850" /><path d="M830 150 V200 H850"/>
+  </g>
+  <g fill="#e6f2e6" stroke="#2c5f2d" stroke-width="1.5">
+    <rect x="30" y="45" width="160" height="50" rx="8"/><rect x="30" y="115" width="160" height="50" rx="8"/><rect x="30" y="185" width="160" height="50" rx="8"/>
+  </g>
+  <g font-size="14" fill="#222" text-anchor="middle">
+    <text x="110" y="66">DHT22</text><text x="110" y="84" font-size="12">nhiệt độ, độ ẩm không khí</text>
+    <text x="110" y="136">Cảm biến đất điện dung</text><text x="110" y="154" font-size="12">độ ẩm đất (analog)</text>
+    <text x="110" y="206">BH1750</text><text x="110" y="224" font-size="12">ánh sáng (lux, I2C)</text>
+  </g>
+  <rect x="290" y="45" width="360" height="75" rx="10" fill="#dbe8f7" stroke="#2a5d9f" stroke-width="1.8"/>
+  <g text-anchor="middle" fill="#222"><text x="470" y="72" font-size="16" font-weight="bold">ESP32 DevKit</text>
+  <text x="470" y="92" font-size="13">đọc cảm biến mỗi 2 s, tính ngưỡng động, 6 luật an toàn</text>
+  <text x="470" y="109" font-size="13">báo cáo MQTT mỗi 5 phút, nhận lệnh thủ công</text></g>
+  <rect x="290" y="215" width="180" height="70" rx="8" fill="#fde9d9" stroke="#c0661c" stroke-width="1.6"/>
+  <g text-anchor="middle"><text x="380" y="243" font-size="15" font-weight="bold">Rơ-le 1 kênh 5V</text><text x="380" y="262" font-size="12">GPIO32 điều khiển</text></g>
+  <rect x="560" y="215" width="130" height="70" rx="8" fill="#fde9d9" stroke="#c0661c" stroke-width="1.6"/>
+  <g text-anchor="middle"><text x="625" y="243" font-size="15" font-weight="bold">Bơm 3–6V</text><text x="625" y="262" font-size="12">+ điốt 1N4007</text></g>
+  <rect x="700" y="105" width="130" height="70" rx="8" fill="#eee" stroke="#666" stroke-width="1.5"/>
+  <g text-anchor="middle"><text x="765" y="133" font-size="15" font-weight="bold">Wi-Fi + MQTT</text><text x="765" y="152" font-size="12">broker công cộng</text></g>
+  <rect x="850" y="35" width="95" height="45" rx="8" fill="#f2e6f7" stroke="#7a3f98" stroke-width="1.5"/><text x="897" y="63" font-size="14" text-anchor="middle">Backend</text>
+  <rect x="850" y="180" width="95" height="45" rx="8" fill="#f2e6f7" stroke="#7a3f98" stroke-width="1.5"/><text x="897" y="208" font-size="14" text-anchor="middle">Web</text>
+  <text x="140" y="315" font-size="13" fill="#555">Nguồn bơm: sạc USB-A 5V riêng, cấp qua tiếp điểm COM–NO của rơ-le (xem mục 2).</text>
+</svg>
+
+<h2>2. Sơ đồ đấu dây</h2>
+<svg viewBox="0 0 960 410" xmlns="http://www.w3.org/2000/svg">
+  <!-- ESP32 -->
+  <rect x="380" y="40" width="200" height="320" rx="10" fill="#dbe8f7" stroke="#2a5d9f" stroke-width="2"/>
+  <text x="480" y="66" font-size="16" font-weight="bold" text-anchor="middle">ESP32 DevKit 30P</text>
+  <g font-size="13">
+    <text x="392" y="100">3V3</text><text x="392" y="130">GND</text><text x="392" y="160">GPIO15</text><text x="392" y="190">GPIO34</text><text x="392" y="220">GPIO21 (SDA)</text><text x="392" y="250">GPIO22 (SCL)</text>
+    <text x="568" y="100" text-anchor="end">VIN (5V)</text><text x="568" y="130" text-anchor="end">GND</text><text x="568" y="160" text-anchor="end">GPIO32</text>
+  </g>
+  <text x="480" y="330" font-size="12" text-anchor="middle" fill="#2a5d9f">USB cấp nguồn + nạp code</text>
+
+  <!-- trái: cảm biến -->
+  <g fill="#e6f2e6" stroke="#2c5f2d" stroke-width="1.5">
+    <rect x="30" y="80" width="150" height="70" rx="6"/><rect x="30" y="170" width="150" height="80" rx="6"/><rect x="30" y="270" width="150" height="80" rx="6"/>
+  </g>
+  <g font-size="13"><text x="40" y="100" font-weight="bold">DHT22 (module 3 chân)</text><text x="40" y="120">+ / OUT / −</text>
+  <text x="40" y="190" font-weight="bold">Đất điện dung V1.2</text><text x="40" y="210">VCC / AOUT / GND</text>
+  <text x="40" y="290" font-weight="bold">BH1750 GY-302</text><text x="40" y="310">VCC / SDA / SCL / GND</text></g>
+  <g stroke-width="2" fill="none">
+    <path d="M180 100 H300 V100 H380" stroke="#d33"/>  <!-- 3V3 -->
+    <path d="M180 120 H340 V160 H380" stroke="#2a8"/>  <!-- DHT OUT -> 15 -->
+    <path d="M180 210 H320 V190 H380" stroke="#2a8"/>  <!-- soil AOUT -> 34 -->
+    <path d="M180 290 H360 V220 H380" stroke="#2a8"/>  <!-- SDA -->
+    <path d="M180 305 H350 V250 H380" stroke="#2a8"/>  <!-- SCL -->
+  </g>
+  <g font-size="12" fill="#444"><text x="190" y="94" fill="#d33">3V3 → VCC / + của cả 3 cảm biến</text>
+  <text x="190" y="136">OUT → GPIO15</text><text x="190" y="226">AOUT → GPIO34</text><text x="190" y="284">SDA → GPIO21</text><text x="190" y="322">SCL → GPIO22</text>
+  <text x="40" y="372">GND của 3 cảm biến → GND ESP32 (dùng breadboard làm thanh GND chung)</text>
+  <text x="40" y="392" fill="#c0661c">Điện trở 100k: nối AOUT (GPIO34) xuống GND. Dây đất đứt thì đọc ≈ 0, firmware báo lỗi.</text></g>
+
+  <!-- phải: rơ-le -->
+  <rect x="700" y="100" width="230" height="110" rx="8" fill="#fde9d9" stroke="#c0661c" stroke-width="2"/>
+  <text x="815" y="124" font-size="15" font-weight="bold" text-anchor="middle">Module rơ-le 1 kênh 5V</text>
+  <g font-size="12"><text x="712" y="150">VCC</text><text x="712" y="168">GND</text><text x="712" y="186">IN</text>
+  <text x="918" y="150" text-anchor="end">COM</text><text x="918" y="168" text-anchor="end">NO</text><text x="918" y="186" text-anchor="end">NC (bỏ trống)</text><text x="815" y="230" font-size="12" text-anchor="middle" fill="#c0661c">COM và NO nối sang mạch bơm (sơ đồ dưới)</text></g>
+  <g stroke-width="2" fill="none"><path d="M580 100 H640 V146 H700" stroke="#d33"/><path d="M580 130 H660 V164 H700" stroke="#222"/><path d="M580 160 H680 V182 H700" stroke="#2a8"/></g>
+  <text x="590" y="94" font-size="12" fill="#d33">VIN → VCC</text><text x="590" y="124" font-size="12">GND → GND</text><text x="590" y="154" font-size="12" fill="#2a8">GPIO32 → IN</text>
+
+</svg>
+
+<h3>Mạch công suất của bơm (nguồn riêng)</h3>
+<svg viewBox="0 0 960 300" xmlns="http://www.w3.org/2000/svg">
+  <rect x="30" y="90" width="170" height="110" rx="8" fill="#eee" stroke="#555" stroke-width="1.6"/>
+  <text x="115" y="118" font-size="15" font-weight="bold" text-anchor="middle">Sạc USB-A 5V ≥1A</text>
+  <text x="115" y="138" font-size="12" text-anchor="middle">cắm điện, cắt đầu USB</text>
+  <text x="115" y="170" font-size="13" text-anchor="middle" fill="#d33">dây đỏ (+)</text><text x="115" y="190" font-size="13" text-anchor="middle">dây đen (−)</text>
+  <rect x="330" y="50" width="170" height="90" rx="8" fill="#fde9d9" stroke="#c0661c" stroke-width="2"/>
+  <text x="415" y="76" font-size="14" font-weight="bold" text-anchor="middle">Tiếp điểm rơ-le</text>
+  <text x="345" y="104" font-size="13">COM</text><text x="487" y="104" font-size="13" text-anchor="end">NO</text>
+  <text x="415" y="128" font-size="11" text-anchor="middle" fill="#555">GPIO32 = HIGH → đóng</text>
+  <rect x="720" y="90" width="200" height="120" rx="8" fill="#dff1f7" stroke="#2a7fa0" stroke-width="2"/>
+  <text x="820" y="118" font-size="15" font-weight="bold" text-anchor="middle">Bơm 3–6V</text>
+  <text x="735" y="150" font-size="13" fill="#d33">(+)</text><text x="735" y="190" font-size="13">(−)</text>
+  <g stroke-width="2.4" fill="none">
+    <path d="M200 165 H280 V104 H330" stroke="#d33"/>
+    <path d="M500 104 H640 V150 H720" stroke="#d33"/>
+    <path d="M200 190 H720" stroke="#222"/>
+  </g>
+  <g stroke="#333" stroke-width="1.6" fill="none">
+    <path d="M640 150 V190"/><path d="M600 150 V190"/>
+  </g>
+  <circle cx="640" cy="150" r="4" fill="#d33"/><circle cx="640" cy="190" r="4" fill="#222"/><circle cx="600" cy="150" r="4" fill="#d33"/><circle cx="600" cy="190" r="4" fill="#222"/>
+  <g font-size="12" fill="#333">
+    <text x="560" y="228" text-anchor="end">Tụ 100µF (chân dài về phía +) →</text>
+    <text x="560" y="246" text-anchor="end">Điốt 1N4007 (vạch bạc về phía +) →</text>
+    <text x="30" y="280" fill="#c0661c">Dây (−) nối thẳng sạc → bơm, không qua rơ-le. Điốt và tụ mắc song song hai đầu bơm, đặt sát bơm.</text>
+  </g>
+</svg>
+<div class="warn"><b>Lưu ý an toàn:</b> chỉ cắt và nối dây ở đầu bơm, không đụng vào củ sạc; bọc kỹ mối nối; không để rơ-le, breadboard, ESP32 gần nước. Chân GPIO34 chỉ là đầu vào, nên không dùng làm đầu ra.</div>
+
+<h3>Bảng đấu dây</h3>
+<table>
+<tr><th>Linh kiện</th><th>Chân linh kiện</th><th>Nối tới</th></tr>
+<tr><td>DHT22</td><td>+ / OUT / −</td><td>3V3 / GPIO15 / GND</td></tr>
+<tr><td>Cảm biến đất</td><td>VCC / AOUT / GND</td><td>3V3 / GPIO34 (kèm 100k xuống GND) / GND</td></tr>
+<tr><td>BH1750</td><td>VCC / SDA / SCL / GND</td><td>3V3 / GPIO21 / GPIO22 / GND</td></tr>
+<tr><td>Rơ-le</td><td>VCC / GND / IN</td><td>VIN (5V) / GND / GPIO32</td></tr>
+<tr><td>Rơ-le</td><td>COM / NO</td><td>dây đỏ của sạc / bơm (+)</td></tr>
+<tr><td>Bơm</td><td>(−)</td><td>dây đen của sạc</td></tr>
+</table>
+<div class="note">Module rơ-le có jumper H/L chọn mức kích. Firmware mặc định kích mức cao (<code>PUMP_ON_LEVEL = HIGH</code>). Nếu bơm chạy ngược (bật khi lẽ ra tắt) thì chỉnh jumper hoặc đổi hằng số này.</div>
+
+<h2>3. Cách lắp theo thứ tự</h2>
+<ol>
+<li>Đặt ESP32 cạnh breadboard (board 30 chân rộng quá, cắm lên sẽ che hết lỗ), nối bằng dây cái–đực. Dành hai thanh ray của breadboard: một thanh 3V3, một thanh GND, nối với chân 3V3 và GND của ESP32. Không đưa 5V (VIN) vào ray 3V3.</li>
+<li>Lắp từng linh kiện và test riêng trước khi lắp tiếp: BH1750 (quét I2C ra địa chỉ <code>0x23</code>), DHT22, rồi cảm biến đất.</li>
+<li>Hiệu chuẩn cảm biến đất: đọc <code>soil_raw</code> khi để khô ngoài không khí (→ <code>SOIL_RAW_DRY</code>) và khi cắm vào cốc nước, không ngập phần mạch (→ <code>SOIL_RAW_WET</code>).</li>
+<li>Lắp rơ-le và test khi <b>chưa nối bơm</b>: nghe tiếng "tách" khi bật/tắt GPIO32.</li>
+<li>Chuẩn bị dây bơm: cắt dây đỏ của đầu USB-A, đầu phía sạc vào COM, đầu phía bơm vào NO của rơ-le; dây đen để liền. Hàn điốt (vạch bạc về dây đỏ) và tụ 100µF (chân dài về dây đỏ) song song hai đầu bơm. Rơ-le nối thẳng ESP32: VIN → DC+, GND → DC−, GPIO32 → IN.</li>
+<li>Đặt bơm vào bể, ống đầu ra cao hơn mặt nước (chống xả ngược), chạy thử bằng nước lã vài giây, quan sát có rò không.</li>
+<li>Đặt cảm biến đất vào chậu (cắm tới vạch trên mạch, không ngập phần linh kiện). Đặt BH1750 nơi có ánh sáng, không bị nước bắn.</li>
+</ol>
+
+<h2>4. Cách hoạt động</h2>
+<svg viewBox="0 0 960 480" xmlns="http://www.w3.org/2000/svg">
+  <defs><marker id="b" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#444"/></marker></defs>
+  <g stroke="#444" stroke-width="1.6" fill="none" marker-end="url(#b)">
+    <path d="M480 55 V85"/><path d="M480 135 V165"/><path d="M480 215 V245"/><path d="M480 295 V325"/><path d="M480 375 V405"/>
+    <path d="M590 350 H760 V300"/>
+  </g>
+  <g fill="#e6f2e6" stroke="#2c5f2d" stroke-width="1.5">
+    <rect x="360" y="20" width="240" height="35" rx="17"/><rect x="360" y="85" width="240" height="50" rx="8"/><rect x="360" y="165" width="240" height="50" rx="8"/>
+    <rect x="360" y="245" width="240" height="50" rx="8"/><rect x="360" y="325" width="240" height="50" rx="8"/><rect x="360" y="405" width="240" height="45" rx="8"/>
+  </g>
+  <rect x="650" y="260" width="220" height="40" rx="8" fill="#fde9d9" stroke="#c0661c" stroke-width="1.5"/>
+  <g font-size="14" text-anchor="middle">
+    <text x="480" y="43">Cứ 2 giây</text>
+    <text x="480" y="107">Đọc DHT22, đất, BH1750</text><text x="480" y="125" font-size="12">đọc lỗi quá 30 s: tắt bơm</text>
+    <text x="480" y="187">Tính ngưỡng động</text><text x="480" y="205" font-size="12">từ nhiệt độ và độ ẩm không khí</text>
+    <text x="480" y="267">Áp dụng luật an toàn</text><text x="480" y="285" font-size="10.5">R1 quá khô · R4 ≤10 phút · R5 nghỉ 15 phút · R6 tránh nắng</text>
+    <text x="480" y="347">Quyết định bơm BẬT / TẮT</text><text x="480" y="365" font-size="12">có trễ: tắt khi đất &gt; ngưỡng + 5</text>
+    <text x="480" y="432">Ghi GPIO32 → rơ-le → bơm</text>
+    <text x="760" y="285" font-size="13">Mỗi 5 phút: gửi MQTT lên backend</text>
+  </g>
+  <text x="480" y="465" font-size="12" fill="#555" text-anchor="middle">Chế độ thủ công từ web ghi đè quyết định tự động; mất kết nối quá 60 s thì tự về tự động.</text>
+</svg>
+
+<h3>Ngưỡng động (ví dụ)</h3>
+<table>
+<tr><th>Điều kiện</th><th>Ngưỡng tưới (% độ ẩm đất)</th></tr>
+<tr><td>Cơ sở</td><td>35</td></tr>
+<tr><td>Nhiệt độ &gt; 30 °C</td><td>cộng (T − 30) × 0,8, tối đa +8: tưới sớm hơn</td></tr>
+<tr><td>Nhiệt độ &lt; 20 °C</td><td>trừ (20 − T) × 0,4, tối đa −4</td></tr>
+<tr><td>Độ ẩm không khí &lt; 50 %</td><td>cộng (50 − H) × 0,15, tối đa +5</td></tr>
+<tr><td>Độ ẩm không khí &gt; 80 %</td><td>trừ (H − 80) × 0,25, tối đa −5</td></tr>
+<tr><td>Kết quả</td><td>giới hạn trong 25–60</td></tr>
+</table>
+<div class="note">Mọi số liệu và luật lấy từ <code>agri_logic.h</code>. Đây là thuật toán đã có test trên PC; chạy với phần cứng thật thì chưa kiểm chứng.</div>
+</body>
+</html>

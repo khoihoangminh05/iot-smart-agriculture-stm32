@@ -174,56 +174,114 @@ table(s, 0.6, 1.2, [1.2, 5.0, 4.4], [["Mã", "Yêu cầu", "Chỉ tiêu"],
 
 # ---------------- 6. Kiến trúc ----------------
 s = new_slide("Kiến trúc hệ thống 4 lớp")
-layers = [("Thiết bị", ["ESP32", "Cảm biến", "Rơ-le + bơm"]), ("Gateway", ["Router Wi-Fi", "MQTT broker"]),
-          ("Server", ["Backend", "CSDL SQLite"]), ("Ứng dụng", ["Dashboard web"])]
-for i, (nm, it) in enumerate(layers):
-    x = 0.5 + i * 3.0
-    box(s, x, 1.5, 1.8, 1.9, [(nm, True)] + [(t, False) for t in it], size=18)
-    if i < 3: arrow(s, x + 1.8 + 0.35, 2.35, 0.5)
-for i, t in enumerate(["MQTT + TLS", "MQTT", "HTTP REST + JWT"]):
-    label(s, 0.5 + i * 3.0 + 1.8, 1.75, 1.2, t, size=12, bold=True, color=RED)
-bullets(s, ["Broker: trạm chuyển tin MQTT, thiết bị gửi (publish) vào topic, server nhận (subscribe)",
-            "Lệnh bơm đi ngược lại qua topic cmd",
-            "Trong thiết bị: cảm biến → ESP32 qua ADC, 1-Wire (DHT22), I2C"], y=3.9, size=18, space=8)
+layers = [("1. Thiết bị", ["ESP32 + cảm biến", "+ rơ-le bơm"], "esp32.png"),
+          ("2. Gateway", ["Router Wi-Fi", "+ MQTT broker"], "router.png"),
+          ("3. Server", ["Backend FastAPI", "+ SQLite"], "server.png"),
+          ("4. Ứng dụng", ["Dashboard web", "App điện thoại"], "web.png")]
+HAS_IMG = any(asset(l[2]) for l in layers)
+top = 2.3 if HAS_IMG else 1.4
+duties = ["Đọc cảm biến, tự quyết định bơm theo thuật toán, gửi số đo lên",
+          "Router đưa ESP32 ra Internet; broker nhận và chuyển tin theo topic",
+          "Nghe broker, lưu CSDL, cấp API, kiểm tra đăng nhập, gửi lệnh xuống",
+          "Hiển thị số đo, biểu đồ, nhật ký; bật/tắt bơm, đổi Auto/Thủ công"]
+for i, (nm, it, img) in enumerate(layers):
+    x = 0.4 + i * 3.0
+    if asset(img): picture(s, asset(img), x, 1.05, 2.0, 1.2, border=False)
+    box(s, x, top, 2.0, 1.25, [(nm, True)] + [(t, False) for t in it], size=16)
+    tf = textbox(s, x - 0.05, top + 1.4, 2.2, 1.6).text_frame
+    run(tf.paragraphs[0], duties[i], 13)
+    if i < 3: arrow(s, x + 2.0 + 0.3, top + 0.48, 0.4)
+for i, t in enumerate(["MQTT\n:1883", "MQTT\nsubscribe", "HTTP REST\n+ JWT"]):
+    label(s, 0.4 + i * 3.0 + 1.95, top + 0.8, 1.1, t, size=11, bold=True, color=RED)
+label(s, 0.4, 5.6, 11.4, "Chiều dữ liệu: thiết bị → ứng dụng. Chiều lệnh: ứng dụng → backend → broker (topic cmd) → ESP32.", size=14, align=PP_ALIGN.LEFT, color="555555")
+
+# ---------------- 6b. MQTT ----------------
+s = new_slide("MQTT: topic và cấu hình")
+table(s, 0.4, 1.1, [1.6, 2.2, 2.0, 5.6], [["Topic", "Bên gửi", "Cờ", "Nội dung"],
+      ["telemetry", "ESP32", "QoS 0", "temp, hum, soil, lux, pump, mode, rule, thr, ts (JSON)"],
+      ["event", "ESP32", "QoS 0", "bơm bật/tắt, kèm mã luật"],
+      ["status", "ESP32 / broker", "QoS 1, retained", "{\"online\": true/false}, false do Last Will"],
+      ["cmd", "Backend", "QoS 1", "chế độ Auto/Thủ công, bật/tắt bơm"]], size=14, row_h=0.62)
+bullets(s, ["Broker: broker.hivemq.com, cổng 1883", "Gốc topic: stm32nhom02/agri/<thiết bị>/...",
+            "ESP32: PubSubClient, keepalive 30 s, buffer 512 byte, client ID agri-<MSSV>-<giờ>",
+            "Backend: paho-mqtt 2, subscribe telemetry, event, status (QoS 1)",
+            "Last Will: QoS 1, retained, {\"online\": false}",
+            "Mất mạng: bộ đệm 80 mẫu, gửi bù theo timestamp gốc"], x=0.4, y=4.3, w=11.4, size=15, space=3)
+
+# ---------------- 6c. Giao thức từng chặng ----------------
+s = new_slide("Giao thức từng chặng")
+table(s, 0.4, 1.1, [2.6, 2.9, 3.6, 2.3], [["Chặng", "Giao thức", "Dữ liệu", "Trạng thái"],
+      ["Cảm biến → ESP32", "1-Wire (DHT22), ADC", "nhiệt độ, độ ẩm, đất, ánh sáng", "đang làm"],
+      ["ESP32 → Router", "Wi-Fi 2.4 GHz", "gói IP", "đang làm"],
+      ["ESP32 → Broker", "MQTT / TCP :1883", "JSON, mỗi 5 s", "đã chạy"],
+      ["Broker → Backend", "MQTT subscribe", "telemetry, event, status", "đã chạy"],
+      ["Backend → Web", "HTTP REST + JWT", "JSON", "đã chạy"],
+      ["Web → ESP32", "REST rồi MQTT cmd", "lệnh bơm, chế độ", "chưa thử"],
+      ["Backend → App điện thoại", "REST + JWT", "như web", "chưa làm"]], size=14, row_h=0.62)
+label(s, 0.4, 6.1, 11.4, "Ánh sáng: BH1750 (I2C). MQTT mã hóa TLS cổng 8883.", size=13, align=PP_ALIGN.LEFT, color="555555")
 
 # ---------------- 7. Thiết bị, chi phí ----------------
 s = new_slide("Thiết bị và chi phí ước tính (1 nút)")
-rows = [["Thiết bị", "Giá (VNĐ)"], ["ESP32 DevKit", "120–150k"], ["DHT22 (nhiệt độ, độ ẩm KK)", "70–110k"],
-        ["Cảm biến độ ẩm đất", "30–40k"], ["BH1750 (ánh sáng)", "30–40k"], ["Rơ-le 1 kênh", "15–25k"],
-        ["Máy bơm mini", "30–60k"], ["Pin 18650 + mạch sạc", "100–150k"], ["Hộp IP65", "60–100k"],
-        ["Dây, đầu nối", "50k"], ["Tổng", "≈ 500–750k"]]
+rows = [["Thiết bị", "SL", "Vai trò", "Giá (VNĐ)"],
+        ["ESP32 DevKit", "1", "Đọc cảm biến, tính ngưỡng, quyết định bơm, gửi MQTT qua Wi-Fi", "120–150k"],
+        ["DHT22", "1", "Đo nhiệt độ và độ ẩm không khí để tính ngưỡng", "70–110k"],
+        ["Cảm biến độ ẩm đất", "1", "Đo độ ẩm đất (ADC), so với ngưỡng để quyết định tưới", "30–40k"],
+        ["BH1750", "1", "Đo ánh sáng (I2C), hoãn tưới khi nắng gắt", "30–40k"],
+        ["Rơ-le 1 kênh", "1", "Đóng ngắt nguồn máy bơm theo lệnh của ESP32", "15–25k"],
+        ["Máy bơm mini", "1", "Bơm nước tưới cho cây", "30–60k"],
+        ["Pin 18650 + mạch sạc", "1 bộ", "Cấp nguồn cho nút cảm biến chạy pin", "100–150k"],
+        ["Hộp IP65", "1", "Chống nước và bụi cho mạch đặt ngoài trời", "60–100k"],
+        ["Dây, đầu nối", "1 bộ", "Nối cảm biến, rơ-le và bơm vào ESP32", "50k"],
+        ["Tổng cho 1 nút", "", "", "≈ 500–750k"]]
 photos = [asset(n) for n in ("esp32.png", "dht22.png", "soil.png", "relay.png", "pump.png", "battery.png")]
 photos = [p for p in photos if p]
-table(s, 0.6, 1.1, [4.4, 2.2], rows, size=16, row_h=0.42)
+table(s, 0.4, 1.05, [2.2, 0.7, 4.9, 1.4], rows, size=13, row_h=0.44)
 if photos:
     for i, p in enumerate(photos[:6]):
-        picture(s, p, 7.6 + (i % 2) * 2.0, 1.1 + (i // 2) * 1.6, 1.8, 1.5, border=False)
-else:
-    bullets(s, ["Pin mặt trời 60–100k (tùy chọn)", "Server: máy cá nhân hoặc VPS ~100–150k/tháng"], x=7.6, y=1.3, w=4.0, size=16)
-label(s, 0.6, 5.85, 8, "Giá ước tính theo thị trường, chưa có báo giá chính thức.", size=12, align=PP_ALIGN.LEFT, color="666666")
+        picture(s, p, 9.8 + (i % 2) * 1.6, 1.05 + (i // 2) * 1.55, 1.5, 1.45, border=False)
+label(s, 0.4, 6.1, 9, "Giá ước tính theo thị trường, chưa có báo giá chính thức.", size=12, align=PP_ALIGN.LEFT, color="666666")
 
 # ---------------- 8. Công nghệ ----------------
-s = new_slide("Lựa chọn công nghệ")
-table(s, 0.6, 1.2, [2.3, 3.0, 5.3], [["Thành phần", "Chọn", "Lý do"],
-      ["Vi điều khiển", "ESP32", "Có Wi-Fi, Deep Sleep; đã dùng ở Lab 4"],
-      ["Giao thức", "MQTT", "Nhẹ, pub/sub, có QoS và LWT; đã dùng ở Lab 2"],
-      ["Broker", "Mosquitto", "Miễn phí, hỗ trợ TLS"],
-      ["Backend", "Python FastAPI", "Viết nhanh, có REST và JWT"],
-      ["CSDL", "SQLite", "Đơn giản; nâng lên TimescaleDB sau"],
-      ["Web", "HTML + Chart.js", "Nhẹ, không cần build"],
-      ["Mô phỏng", "Wokwi", "Chưa có phần cứng"]], size=18, row_h=0.6)
+s = new_slide("Công nghệ sử dụng")
+table(s, 0.3, 1.05, [1.5, 2.8, 3.1, 4.2], [["Thành phần", "Công nghệ", "Sử dụng", "Lý do chọn"],
+      ["Vi điều khiển", "ESP32, Arduino framework (C++)", "Đọc ADC và DHT22, chạy thuật toán tưới tại chỗ", "Có sẵn Wi-Fi, ADC, Deep Sleep; giá khoảng 120k"],
+      ["Thư viện firmware", "PubSubClient, ArduinoJson, DHT sensor library", "MQTT client, đóng gói JSON, đọc DHT22", "Nhẹ, phổ biến, đủ cho MQTT 3.1.1 (chỉ gửi QoS 0)"],
+      ["Giao thức", "MQTT 3.1.1 trên TCP, Wi-Fi 2.4 GHz", "Last Will, retained, bộ đệm gửi bù", "Gói tin nhỏ, đẩy lệnh xuống được, Last Will báo thiết bị offline"],
+      ["Broker", "HiveMQ công cộng, cổng 1883", "Trung chuyển topic telemetry, event, status, cmd", "Không cần cài, truy cập từ mọi nơi; chưa mã hóa nên sẽ chuyển sang Mosquitto + TLS"],
+      ["Backend", "Python FastAPI + uvicorn, paho-mqtt 2", "Subscribe broker, ghi CSDL, REST API", "Viết nhanh, có sẵn kiểm tra dữ liệu và tài liệu API"],
+      ["Xác thực", "JWT HS256", "Đăng nhập, bảo vệ API gửi lệnh", "Server không giữ phiên; cài bằng thư viện chuẩn, không thêm phụ thuộc"],
+      ["CSDL", "SQLite", "Bảng số đo, sự kiện, trạng thái; API gom nhóm theo thời gian", "Một file, không cần cài; đủ cho vài thiết bị, nâng cấp sau nếu dữ liệu lớn"],
+      ["Web", "HTML, JavaScript, Chart.js", "Biểu đồ, bảng nhật ký, điều khiển bơm", "Không cần bước build, nhẹ, vẽ biểu đồ nhanh"],
+      ["App điện thoại", "Flutter hoặc React Native", "Gọi cùng REST API và JWT như web", "Một mã nguồn cho Android và iOS, dùng lại backend"]], size=11, row_h=0.52)
 
 # ---------------- 9. Thuật toán ----------------
-s = new_slide("Thuật toán tưới tiêu động")
-bullets(s, [("h", "Ngưỡng tưới = 35% (độ ẩm đất)"), "Nóng (>30°C): cộng tối đa 8", "Không khí khô (<50%): cộng tối đa 5",
-            "Mát (<20°C): trừ tối đa 4", "Ẩm cao (>80%): trừ tối đa 5", "Giới hạn 25% – 60%"], x=0.6, w=5.0, size=19, space=7)
-table(s, 5.9, 1.2, [0.9, 4.6], [["Luật", "Hành động"], ["R1", "Đất < 15%: bật ngay"], ["R2", "Đất < ngưỡng: bật"],
-      ["R3", "Đất > ngưỡng + 5%: tắt"], ["R4", "Chạy tối đa 10 phút"], ["R5", "Nghỉ tối thiểu 15 phút"],
-      ["R6", "Nắng gắt: hoãn tưới"]], size=17, row_h=0.55)
-label(s, 0.6, 5.7, 10.6, "Mỗi lần bật/tắt ghi mã luật vào nhật ký.", size=16, align=PP_ALIGN.LEFT)
+s = new_slide("Thuật toán (1): ngưỡng tưới động")
+bullets(s, [("h", "Ngưỡng = mức độ ẩm đất (%) mà dưới đó thì tưới"), "Bắt đầu 35%, rồi cộng/trừ theo thời tiết",
+            ("h", "Điều chỉnh"), "Nóng (>30°C): + (T−30)×0.8, tối đa +8", "Không khí khô (<50%): + (50−H)×0.15, tối đa +5",
+            "Mát (<20°C): − (20−T)×0.4, tối đa −4", "Ẩm cao (>80%): − (H−80)×0.25, tối đa −5",
+            "Giới hạn cuối: 25% – 60%"], x=0.5, w=6.2, size=16, space=4)
+bullets(s, [("h", "Ví dụ: T = 36°C, H = 40%"), "Nóng: (36−30)×0.8 = +4.8", "Khô: (50−40)×0.15 = +1.5",
+            "Ngưỡng = 35 + 4.8 + 1.5 = 41.3%", "Đất dưới 41.3% thì tưới",
+            ("h", "Lưu ý"), "Hệ số do nhóm chọn, chưa hiệu chỉnh với đất và cây thật",
+            "C++ trên ESP32 và Python cho kết quả giống nhau trên 30.000 ca thử"], x=6.9, w=5.0, size=16, space=4)
+
+s = new_slide("Thuật toán (2): luật quyết định bơm")
+table(s, 0.4, 1.05, [0.7, 2.6, 5.0, 3.1], [["#", "Luật", "Điều kiện", "Kết quả"],
+      ["1", "R4_MAX_RUNTIME", "Bơm đã chạy đủ thời gian tối đa", "Tắt (chống chạy mãi)"],
+      ["2", "R1_CRITICAL_DRY", "Đất < 15%", "Bật, bỏ qua luật nắng gắt (vẫn phải nghỉ đủ)"],
+      ["3", "R3_REACHED_TARGET", "Đang bơm và đất > ngưỡng + 5", "Tắt (đủ nước)"],
+      ["4", "R2_DYNAMIC_KEEP", "Đang bơm, chưa đủ", "Giữ bật"],
+      ["5", "R5_MIN_GAP", "Đất < ngưỡng nhưng mới tắt chưa lâu", "Chưa bật"],
+      ["6", "R6_AVOID_NOON_SUN", "Đất < ngưỡng nhưng nắng gắt (>80000 lux)", "Chưa bật"],
+      ["7", "R2_DYNAMIC_ON", "Đất < ngưỡng, qua R5 và R6", "Bật"],
+      ["8", "R0_IDLE", "Còn lại (đất ≥ ngưỡng)", "Tắt, không làm gì"]], size=13, row_h=0.5)
+label(s, 0.4, 5.75, 11.5, "Xét từ trên xuống, luật nào đúng trước thì dùng. Bật khi đất < ngưỡng, tắt khi > ngưỡng + 5 (vùng trễ, tránh bật tắt dồn dập).", size=13, align=PP_ALIGN.LEFT)
+label(s, 0.4, 6.15, 11.5, "Chạy tối đa 10 phút, nghỉ tối thiểu 15 phút.", size=13, align=PP_ALIGN.LEFT, color="555555")
+
+
 
 # ---------------- 10. Luồng đầu–cuối ----------------
-EVID = [("wokwi_circuit.png", "ESP32 ảo (Wokwi)"), ("wokwi_serial.png", "Firmware: Serial"),
+EVID = [("wokwi_circuit.png", "Mạch ESP32"), ("wokwi_serial.png", "Firmware: Serial"),
         ("hivemq_client.png", "Broker MQTT"), ("db_rows.png", "CSDL SQLite"), ("dashboard_wokwi.png", "Dashboard")]
 missing = [f for f, _ in EVID if not os.path.exists(os.path.join(SHOTS, f))]
 HAVE_ALL = not missing
@@ -235,35 +293,48 @@ if HAVE_ALL:
         picture(s, os.path.join(SHOTS, fn), x, 1.4, cw, 1.6)
         label(s, x - 0.1, 3.1, cw + 0.2, cap, size=14, bold=True)
         if i < 4: arrow(s, x + cw + 0.01, 2.05, 0.3)
-    bullets(s, ["Cảm biến (mạch ảo Wokwi) → MQTT → backend → SQLite → dashboard",
-                "Chạy bằng mạch ảo trên Wokwi, broker công cộng; chưa có phần cứng thật"], y=3.9, size=20)
+    bullets(s, ["Cảm biến → ESP32 → MQTT → backend → SQLite → dashboard",
+                "Đang làm: dữ liệu đã chạy qua cả chuỗi"], y=3.9, size=20)
 else:
     bullets(s, ["Luồng: ESP32 → MQTT → backend → SQLite → dashboard"], y=1.5, size=20)
     print("Thiếu ảnh cho slide luồng đầu–cuối:", ", ".join(missing))
 
-# ---------------- 11. Mạch Wokwi ----------------
+# ---------------- 11. Mạch ESP32 ----------------
 if HAVE_ALL:
-    s = new_slide("Thiết bị ESP32 ảo trên Wokwi")
+    s = new_slide("Mạch ESP32 và firmware")
     picture(s, os.path.join(SHOTS, "wokwi_circuit.png"), 0.5, 1.1, 5.5, 3.6)
     picture(s, os.path.join(SHOTS, "wokwi_serial.png"), 6.2, 1.1, 5.1, 3.6)
-    bullets(s, ["ESP32 + DHT22 + biến trở (độ ẩm đất) + quang trở (ánh sáng) + LED (bơm)",
+    bullets(s, ["ESP32, DHT22 (GPIO15), độ ẩm đất (ADC GPIO34), ánh sáng (ADC GPIO35), bơm (GPIO32)",
                 "Serial: giá trị ADC, bản tin JSON, kết quả gửi MQTT"], y=4.95, size=18, space=6)
 
 # ---------------- 12. Dashboard ----------------
 if HAVE_ALL:
     s = new_slide("Dashboard web")
     picture(s, os.path.join(SHOTS, "dashboard_wokwi.png"), 0.5, 1.05, 10.8, 4.75)
-    label(s, 0.5, 5.9, 10.8, "Dữ liệu từ mạch ảo Wokwi", size=14, color="666666")
+    label(s, 0.5, 5.9, 10.8, "Dữ liệu từ ESP32", size=14, color="666666")
 
 # ---------------- 13. Hiện trạng ----------------
-s = new_slide("Hiện trạng và khó khăn")
-bullets(s, [("h", "Đã làm")] + (["Mạch ảo Wokwi chạy firmware, gửi MQTT"] if HAVE_ALL else ["Firmware ESP32 (chưa chạy thử)"]) +
-        ["Backend, SQLite, dashboard, đăng nhập JWT", "Thuật toán ngưỡng động, 6 luật, có test",
-         "Nhật ký theo luật, cảnh báo mất tín hiệu"], x=0.6, w=5.2, size=19, space=7)
-bullets(s, [("h", "Chưa làm"), "Phần cứng thật", "TLS (đang dùng broker công cộng)", "Deep Sleep, lưu đệm vào flash",
-            "Lệnh từ web xuống mạch ảo chưa thử"], x=6.1, w=5.2, size=19, space=7)
-bullets(s, [("h", "Khó khăn chính"), "Deep Sleep mâu thuẫn với lệnh thủ công ≤ 5 giây → tách nút cảm biến (pin) và nút bơm"],
-        x=0.6, y=4.6, w=10.7, size=19, space=6)
+s = new_slide("Hiện trạng")
+table(s, 0.4, 1.05, [3.1, 1.5, 6.8], [["Hạng mục", "Tình trạng", "Chi tiết"],
+      ["Thuật toán ngưỡng động, 6 luật", "Xong", "7 test Python; bản C++ trên ESP32 khớp Python trên 30.000 ca ngẫu nhiên"],
+      ["Firmware ESP32", "Đang chạy", "Đọc 4 thông số, quyết định bơm, gửi MQTT mỗi 5 s, Last Will, bộ đệm 80 mẫu"],
+      ["Backend", "Xong", "MQTT → SQLite, REST API, JWT; 9 mục kiểm tra tự động đầu–cuối"],
+      ["Dashboard web", "Xong", "4 số đo, 2 biểu đồ, nhật ký theo luật, cảnh báo mất tín hiệu, đăng nhập"],
+      ["Lệnh từ web xuống ESP32", "Xong", "Web → backend → topic cmd → ESP32 đổi chế độ và bơm sau khoảng 2 giây (đo bằng mã kiểm tra)"],
+      ["TLS (MQTT cổng 8883)", "Chưa làm", "Đang dùng broker công cộng, chưa mã hóa"],
+      ["Deep Sleep, bộ đệm flash", "Chưa làm", "Firmware chạy liên tục, bộ đệm nằm trong RAM"],
+      ["Phần cứng thật", "Chưa làm", "Chưa lắp mạch, chưa đo dòng tiêu thụ và tuổi pin"],
+      ["Ứng dụng điện thoại", "Chưa làm", "Chưa có mã nguồn"]], size=13, row_h=0.5)
+
+# ---------------- 13b. Khó khăn ----------------
+s = new_slide("Khó khăn và hướng xử lý")
+table(s, 0.4, 1.05, [5.5, 5.9], [["Khó khăn", "Hướng xử lý"],
+      ["Deep Sleep không nhận được lệnh, mâu thuẫn với yêu cầu lệnh thủ công ≤ 5 giây", "Tách nút cảm biến (chạy pin, ngủ) và nút bơm (cắm điện, luôn bật)"],
+      ["Bộ đệm nằm trong RAM, mất khi ngủ hoặc mất điện", "Lưu vào flash hoặc RTC memory"],
+      ["PubSubClient chỉ gửi QoS 0, tin có thể rơi khi mất mạng", "Bộ đệm gửi bù theo timestamp gốc; đổi thư viện nếu cần QoS 1"],
+      ["Broker công cộng: không mã hóa, ai biết topic cũng đọc được", "Chuyển sang Mosquitto riêng, TLS cổng 8883"],
+      ["Hệ số ngưỡng tưới do nhóm chọn, chưa kiểm với đất và cây thật", "Đo thực tế khi có phần cứng rồi chỉnh hệ số"],
+      ["Chưa đo dòng tiêu thụ, tuổi pin chỉ là ước tính", "Đo bằng phần cứng thật, tính lại chu kỳ ngủ"]], size=14, row_h=0.72)
 
 # ---------------- 14. Phân công ----------------
 s = new_slide("Phân công và kế hoạch")
@@ -272,7 +343,7 @@ table(s, 0.6, 1.2, [3.8, 1.6, 5.2], [["Thành viên", "MSSV", "Nhiệm vụ"],
       ["Hoàng Minh Khôi", "20230042", "Firmware ESP32, thuật toán"],
       ["Nguyễn Thanh Tú", "20230075", "Web dashboard, cảnh báo"],
       ["Nguyễn Ngọc Toàn", "20230073", "Broker/TLS, chi phí, báo cáo"]], size=17, row_h=0.5)
-bullets(s, [("h", "Repository"), REPO_URL, ("h", "Tiếp theo"), "Chạy thử lệnh từ web xuống mạch ảo; bật TLS; Deep Sleep và đệm flash"],
+bullets(s, [("h", "Repository"), REPO_URL, ("h", "Tiếp theo"), "Chạy thử lệnh từ web xuống ESP32; bật TLS; Deep Sleep và đệm flash"],
         y=3.9, size=18, space=5)
 
 # ---------------- cảm ơn ----------------

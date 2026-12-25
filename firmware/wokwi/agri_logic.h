@@ -38,7 +38,10 @@ inline bool agriDecide(double soil, double temp, double hum, double lux, bool pu
   double thr = dynamicThreshold(temp, hum);
   *thrOut = thr;
   if (pumpOn && runS >= AGRI_MAX_RUN_S) { *rule = "R4_MAX_RUNTIME"; return false; }
-  if (soil < AGRI_CRITICAL) { *rule = "R1_CRITICAL_DRY"; return true; }
+  if (soil < AGRI_CRITICAL) {                                    // rất khô: bỏ qua luật nắng gắt, nhưng vẫn phải nghỉ đủ (nếu không R4 vừa tắt thì R1 bật lại ngay)
+    if (!pumpOn && idleS < AGRI_MIN_GAP_S) { *rule = "R5_MIN_GAP"; return false; }
+    *rule = "R1_CRITICAL_DRY"; return true;
+  }
   if (pumpOn) {
     if (soil > thr + AGRI_HYST) { *rule = "R3_REACHED_TARGET"; return false; }
     *rule = "R2_DYNAMIC_KEEP"; return true;

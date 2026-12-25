@@ -33,7 +33,9 @@ def decide(soil, temp, hum, lux, pump_on, run_s, idle_s):
     thr = dynamic_threshold(temp, hum)
     if pump_on and run_s >= MAX_RUN_S:
         return False, "R4_MAX_RUNTIME", thr
-    if soil < CRITICAL:
+    if soil < CRITICAL:  # bỏ qua luật nắng gắt, nhưng vẫn phải nghỉ đủ sau lần bơm trước
+        if not pump_on and idle_s < MIN_GAP_S:
+            return False, "R5_MIN_GAP", thr
         return True, "R1_CRITICAL_DRY", thr
     if pump_on:
         if soil > thr + HYST:

@@ -2,8 +2,16 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Smart Agriculture – STM32</title>
+<!-- Cài lên điện thoại: Safari → Chia sẻ → Thêm vào MH chính (iPhone), Chrome → Cài đặt ứng dụng (Android) -->
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#2e7d32">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Tưới cây">
 <link rel="stylesheet" href="style.css">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 </head>
@@ -75,7 +83,7 @@
     <label>Tài khoản <input id="u" autocomplete="username" value="admin"></label>
     <label>Mật khẩu <input id="p" type="password" autocomplete="current-password"></label>
     <p id="loginMsg" class="err"></p>
-    <div class="row"><button value="cancel" class="ghost">Hủy</button><button id="loginGo" class="primary" value="ok">Đăng nhập</button></div>
+    <div class="row"><button type="button" id="loginCancel" class="ghost">Hủy</button><button id="loginGo" class="primary" value="ok">Đăng nhập</button></div>
   </form>
 </dialog>
 <script src="app.js"></script>

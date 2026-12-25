@@ -9,22 +9,29 @@ const RULES = {
   R4_MAX_RUNTIME: "Chạy quá thời gian tối đa: tắt bơm",
   R5_MIN_GAP: "Đất khô nhưng chưa đủ thời gian nghỉ: chờ",
   R6_AVOID_NOON_SUN: "Nắng gắt: hoãn tưới",
-  M_MANUAL: "Điều khiển thủ công"
+  M_MANUAL: "Điều khiển thủ công",
+  M_MAX_RUNTIME: "Bơm thủ công quá thời gian tối đa: tự tắt",
+  S_SENSOR_FAULT: "Lỗi cảm biến: tắt bơm để an toàn"
 };
-let token = null, device = null, hours = 24, last = null, pending = null, envChart, soilChart, lastChartKey = "";
+// Token lưu trong localStorage để mở lại app trên điện thoại không phải đăng nhập lại (tới khi token hết hạn).
+const tokenExp = t => { try { return JSON.parse(atob(t.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).exp * 1000; } catch { return 0; } };
+const saveToken = t => { token = t; t ? localStorage.setItem("agri_token", t) : localStorage.removeItem("agri_token"); };
+let token = localStorage.getItem("agri_token"), device = null, hours = 24, last = null, pending = null, envChart, soilChart, lastChartKey = "";
 
 const fmt = t => new Date(t * 1000).toLocaleString("vi-VN");
 const num = (v, d = 1) => v == null ? "–" : Number(v).toFixed(d);
 async function api(path, opt) { const r = await fetch(path, opt); if (!r.ok) throw new Error(r.status); return r.json(); }
 
 // ---------- đăng nhập / lệnh ----------
-$("loginBtn").onclick = () => token ? (token = null, refreshControls()) : $("loginDlg").showModal();
+if (token && tokenExp(token) < Date.now()) saveToken(null);
+$("loginBtn").onclick = () => token ? (saveToken(null), refreshControls()) : $("loginDlg").showModal();
+// Nút Hủy là type="button": nhấn Enter trong ô mật khẩu sẽ gửi form, không bị hiểu nhầm là Hủy.
+$("loginCancel").onclick = () => $("loginDlg").close();
 $("loginForm").onsubmit = async e => {
-  if (e.submitter && e.submitter.value === "cancel") return;
   e.preventDefault();
   try {
     const r = await api("/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: $("u").value, password: $("p").value }) });
-    token = r.token; $("p").value = ""; $("loginMsg").textContent = ""; $("loginDlg").close(); refreshControls();
+    saveToken(r.token); $("p").value = ""; $("loginMsg").textContent = ""; $("loginDlg").close(); refreshControls();
   } catch { $("loginMsg").textContent = "Sai tài khoản hoặc mật khẩu"; }
 };
 async function sendCmd(body) {
@@ -34,7 +41,7 @@ async function sendCmd(body) {
     await api("/api/cmd", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + token }, body: JSON.stringify({ device, ...body }) });
     pending = { body, t0 }; $("cmdMsg").textContent = "Đã gửi lệnh, chờ thiết bị xác nhận…";
     poll();
-  } catch (e) { $("cmdMsg").textContent = e.message === "401" ? "Phiên đăng nhập hết hạn, hãy đăng nhập lại." : "Gửi lệnh thất bại."; if (e.message === "401") { token = null; refreshControls(); } }
+  } catch (e) { $("cmdMsg").textContent = e.message === "401" ? "Phiên đăng nhập hết hạn, hãy đăng nhập lại." : "Gửi lệnh thất bại."; if (e.message === "401") { saveToken(null); refreshControls(); } }
 }
 document.querySelectorAll(".seg button").forEach(b => b.onclick = () => sendCmd({ mode: b.dataset.mode }));
 $("pumpOn").onclick = () => sendCmd({ pump: true });
@@ -77,7 +84,9 @@ async function poll() {
     const list = lat.map(x => x.device);
     const sel = $("device");
     if (sel.options.length !== list.length) { sel.innerHTML = list.map(x => `<option>${x}</option>`).join(""); }
-    if (!device && list.length) { device = list[0]; sel.value = device; loadHeavy(true); }
+    if (!device && list.length) {                                  // mở trang: ưu tiên thiết bị đang trực tuyến, rồi tới thiết bị có dữ liệu mới nhất
+      device = (lat.find(x => x.online && !x.stale) || [...lat].sort((a, b) => a.age_s - b.age_s)[0]).device; sel.value = device; loadHeavy(true);
+    }
     const d = lat.find(x => x.device === device);
     if (d) render(d); else { $("conn").className = "badge off"; $("conn").textContent = "Chưa có dữ liệu"; }
     $("alerts").innerHTML = al.filter(a => a.device === device).map(a => `<div class="alert">⚠ ${a.msg}</div>`).join("");

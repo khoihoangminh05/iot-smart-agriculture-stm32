@@ -7,7 +7,12 @@ def test_threshold_lower_when_cool_humid():
     assert dynamic_threshold(15, 90) < dynamic_threshold(25, 60)
 
 def test_critical():
-    assert decide(10, 25, 60, 1000, False, 0, 0)[:2] == (True, "R1_CRITICAL_DRY")
+    assert decide(10, 25, 60, 1000, False, 0, 9999)[:2] == (True, "R1_CRITICAL_DRY")
+
+def test_critical_waits_after_max_runtime():
+    assert decide(5, 25, 60, 1000, True, 600, 0)[:2] == (False, "R4_MAX_RUNTIME")
+    assert decide(5, 25, 60, 1000, False, 0, 2)[:2] == (False, "R5_MIN_GAP")
+    assert decide(5, 25, 60, 90000, False, 0, 900)[:2] == (True, "R1_CRITICAL_DRY")
 
 def test_on_dynamic():
     assert decide(30, 25, 60, 1000, False, 0, 9999)[:2] == (True, "R2_DYNAMIC_ON")

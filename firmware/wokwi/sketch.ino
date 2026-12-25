@@ -1,40 +1,77 @@
-// Smart Agriculture - nút cảm biến ESP32 (chạy trên Wokwi, nhóm STM32).
-// Phần cứng ảo: DHT22 (GPIO15), biến trở = độ ẩm đất (GPIO34), quang trở = ánh sáng (GPIO35), LED xanh = rơ-le/bơm (GPIO32).
-// Luồng: đọc cảm biến -> thuật toán ngưỡng động chạy tại biên (agri_logic.h) -> MQTT telemetry/event;
-//        nhận lệnh auto/manual + bật/tắt bơm từ topic cmd và thực thi ngay (không chờ chu kỳ báo cáo).
-// Mất MQTT: lưu đệm trong RAM, kết nối lại thì đẩy bù kèm timestamp gốc.
-// Chưa làm: Deep Sleep, TLS, lưu đệm vào flash (xem btl/README.md).
+// Smart Agriculture - nút cảm biến + bơm dùng ESP32 (nhóm STM32).
+// Luồng: đọc cảm biến mỗi 2 giây -> thuật toán ngưỡng động chạy tại biên (agri_logic.h) -> bật/tắt bơm.
+// Phần điều khiển KHÔNG phụ thuộc mạng. Mạng chỉ dùng để gửi MQTT telemetry/event và nhận lệnh.
+// Mất mạng: lưu đệm trong RAM, kết nối lại thì đẩy bù kèm đúng thời điểm đo.
+// LOW_POWER 1: Deep Sleep giữa các chu kỳ (đệm + trạng thái giữ trong RTC RAM). Chưa làm: TLS, lưu đệm vào flash.
 
-#define DEMO_MODE 1            // 1: tham số rút ngắn để quan sát trên Wokwi; 0: tham số thật của đề (báo cáo mỗi 5 phút)
+#define REAL_HW   0            // 0: mạch ảo Wokwi (biến trở, quang trở, LED) | 1: linh kiện thật (cảm biến đất điện dung, BH1750, rơ-le)
+#define DEMO_MODE 1            // 1: thời gian rút ngắn để trình diễn | 0: thông số của đề (báo cáo 5 phút, bơm tối đa 10 phút, nghỉ 15 phút)
+#define LOW_POWER 0            // 1: Deep Sleep giữa các lần đo. Lệnh từ app chỉ tới lúc thiết bị thức (chậm tối đa SLEEP_S)
 
 #if DEMO_MODE
-#define AGRI_MAX_RUN_S 60      // bơm chạy tối đa 60 giây (thật: 600)
-#define AGRI_MIN_GAP_S 30      // nghỉ tối thiểu 30 giây (thật: 900)
+  #if REAL_HW
+    #define AGRI_MAX_RUN_S 2   // chậu nhỏ, bơm ~20-30 ml/s: mỗi nhịp 2 s (~50 ml); 2 s cũng là chu kỳ đọc cảm biến
+    #define AGRI_MIN_GAP_S 60  // nghỉ 60 s cho nước thấm tới cảm biến rồi mới quyết định tưới tiếp
+  #else
+    #define AGRI_MAX_RUN_S 60
+    #define AGRI_MIN_GAP_S 30
+  #endif
 const unsigned long REPORT_MS = 5000;
+const uint32_t SLEEP_S = 60;                    // demo: ngủ 60 s. Mỗi lần thức tốn ~6,5 s x 120 mA, ngủ < ~20 s thì không tiết kiệm hơn luôn thức
 #else
 const unsigned long REPORT_MS = 300000;
+const uint32_t SLEEP_S = 300;                   // thật: 5 phút đo một lần
 #endif
+const unsigned long WAKE_NET_MAX_MS = 12000;    // thức tối đa 12 s chờ Wi-Fi/MQTT, quá thì ngủ tiếp (dữ liệu vẫn trong đệm)
+const unsigned long CMD_LISTEN_MS = 1000;       // sau khi nối MQTT, thức thêm 1 s để nhận lệnh broker giữ hộ
 
 #include <WiFi.h>
+#include <Wire.h>
 #include <PubSubClient.h>
 #include <ArduinoJson.h>
 #include <DHTesp.h>
+#include <esp_timer.h>
+#include <esp_sleep.h>
+#include <driver/gpio.h>
 #include <time.h>
 #include "agri_logic.h"
 
 // ---- Cấu hình ----
+#if REAL_HW
+  #include "secrets.h"                          // WIFI_SSID, WIFI_PASS (chép từ secrets.example.h, KHÔNG đưa lên git)
+const char DEVICE[] = "esp32-garden";
+const int SOIL_RAW_DRY = 2257;                  // HIỆU CHUẨN: soil_raw khi cảm biến để khô ngoài không khí
+const int SOIL_RAW_WET = 816;                   // HIỆU CHUẨN: soil_raw khi cắm vào cốc nước (không ngập phần mạch)
+const int SOIL_RAW_FAULT = 300;                 // thấp hơn mức này = đứt dây (cần điện trở 100k từ GPIO34 xuống GND)
+const int PUMP_ON_LEVEL = HIGH;                 // rơ-le kích mức cao; module kích mức thấp thì đổi thành LOW
+#else
 const char WIFI_SSID[] = "Wokwi-GUEST";
+const char WIFI_PASS[] = "";
+const char DEVICE[] = "esp32-wokwi";
+const int SOIL_RAW_DRY = 0, SOIL_RAW_WET = 4095, SOIL_RAW_FAULT = -1;
+const int PUMP_ON_LEVEL = HIGH;
+#endif
 const char MQTT_HOST[] = "broker.hivemq.com";   // broker công cộng, chỉ để demo
 const int  MQTT_PORT = 1883;
 const char TOPIC_ROOT[] = "stm32nhom02/agri";   // phải trùng TOPIC_ROOT của backend
-const char DEVICE[] = "esp32-wokwi";
 const int DHT_PIN = 15, SOIL_PIN = 34, LDR_PIN = 35, PUMP_PIN = 32;
+const int SDA_PIN = 21, SCL_PIN = 22, BH1750_ADDR = 0x23;
 
-// ---- Lưu đệm (vòng): 80 mẫu x 5 phút = hơn 400 phút > 60 phút theo đề ----
-struct Sample { uint32_t ts; float temp, hum, soil, lux; bool pump; char mode[8]; char rule[24]; float thr; };
+const unsigned long SAMPLE_MS = 2000;           // chu kỳ đọc cảm biến và ra quyết định (DHT22 cần >= 2 giây)
+const uint32_t SENSOR_TIMEOUT_S = 30;           // quá lâu không đọc được DHT22 thì tắt bơm
+const uint32_t MANUAL_LOST_S = 60;              // đang thủ công mà mất kết nối quá lâu thì tự về tự động
+
+// ---- Lưu đệm (vòng): 80 bản ghi. Chế độ thật: 80 x 5 phút, hơn mức 60 phút của đề ----
+struct Sample { uint32_t up; float temp, hum, soil, lux; bool pump, event; char mode[8]; char rule[24]; float thr; };
 const int BUF_MAX = 80;
-Sample buf[BUF_MAX];
-int bufHead = 0, bufCount = 0;
+// RTC_DATA_ATTR: biến nằm trong RTC RAM, còn nguyên sau Deep Sleep (mất khi rút điện hoặc nạp lại)
+RTC_DATA_ATTR Sample buf[BUF_MAX];
+RTC_DATA_ATTR int bufHead = 0, bufCount = 0;
+// 3 bản ghi gửi thành công gần nhất. Khi Wi-Fi vừa rớt, publish() vẫn báo thành công (gói nằm trong
+// bộ đệm TCP) nhưng không tới broker. Mỗi lần MQTT nối lại thì gửi lại 3 bản này; backend bỏ qua bản trùng.
+const int RECENT_MAX = 3;
+RTC_DATA_ATTR Sample recent[RECENT_MAX];
+RTC_DATA_ATTR int recentNext = 0, recentCount = 0;
 
 DHTesp dht;
 WiFiClient net;
@@ -42,196 +79,320 @@ PubSubClient mqtt(net);
 String tTelemetry, tEvent, tStatus, tCmd, clientId;
 
 bool autoMode = true, manualPump = false, pumpOn = false, forceReport = true;
-unsigned long nextDue = 0, lastSampleMs = 0, runS = 0, idleS = 99999, lastReconnect = 0, lastDiag = 0;
-bool wifiAnnounced = false, wasConnected = false;
-unsigned long lastNtp = 0, lastWifiTry = 0;
+RTC_DATA_ATTR bool everPumped = false, dhtEverOk = false;
+RTC_DATA_ATTR uint32_t pumpChangedAt = 0, lastDhtOk = 0, lastLinkOk = 0, bootEpoch = 0;
+RTC_DATA_ATTR float lastTemp = 0, lastHum = 0;
+RTC_DATA_ATTR uint32_t upBase = 0, wakeCount = 0, clientNo = 0;
+RTC_DATA_ATTR uint8_t wifiCh = 0, wifiBssid[6];                 // nhớ kênh + BSSID của điểm phát: lần thức sau vào Wi-Fi nhanh hơn   // upBase: số giây đã trôi qua trước lần khởi động này
+unsigned long nextSample = 0, nextReport = 0, lastReconnect = 0, lastDiag = 0, lastNtp = 0, lastWifiTry = 0, mqttUpAt = 0;
+bool sampledThisWake = false;
 
-// In trạng thái chờ mỗi 3 giây để biết đang kẹt ở bước nào (Wi-Fi: 3 = đã kết nối; mqtt_state: 0 = ổn, -2 = không nối được tới broker)
-void diag(const char *what) {
-  if (millis() - lastDiag < 3000) return;
-  lastDiag = millis();
-  Serial.printf("[WAIT] %s | wifi=%d mqtt_state=%d\n", what, (int)WiFi.status(), mqtt.state());
-}
+// Đồng hồ "uptime" liên tục qua các lần ngủ, để luật R4/R5 và timestamp bộ đệm vẫn đúng
+uint32_t uptimeS() { return upBase + (uint32_t)(esp_timer_get_time() / 1000000ULL); }
 
 // ---- Nhận lệnh ----
 void onMessage(char *topic, byte *payload, unsigned int len) {
   JsonDocument d;
   if (deserializeJson(d, payload, len)) return;                 // JSON hỏng thì bỏ qua
-  if (d["mode"].is<const char *>()) autoMode = strcmp(d["mode"], "manual") != 0;
+  uint32_t sent = d["ts"] | 0, now = bootEpoch ? bootEpoch + uptimeS() : 0;
+  long age = (sent && now) ? (long)now - (long)sent : -1;
+  if (age > 60) {                                               // lệnh broker giữ hộ quá lâu (lúc ngủ/mất mạng): bỏ qua
+    Serial.printf("[CMD] bo qua lenh cu %ld s\n", age);
+    return;
+  }
+  Serial.printf("[CMD] lenh gui cach day %ld s\n", age);
+  if (d["mode"].is<const char *>()) {
+    autoMode = strcmp(d["mode"], "manual") != 0;
+    if (autoMode) manualPump = false;
+    else if (!d["pump"].is<bool>()) manualPump = pumpOn;        // chỉ đổi chế độ thì giữ nguyên bơm
+  }
   if (d["pump"].is<bool>() && !autoMode) manualPump = d["pump"];
-  forceReport = true;                                           // thực thi ngay, không chờ hết chu kỳ
+  nextSample = millis();                                        // thực thi ngay
+  forceReport = true;
   Serial.printf("[CMD] auto=%d manualPump=%d\n", autoMode, manualPump);
 }
 
-// ---- Đóng gói JSON (cùng schema với simulator Python) ----
-void serializeSample(const Sample &s, char *out, size_t n) {
+// ---- Cảm biến ----
+int readSoilRaw() {
+  long sum = 0;
+  for (int i = 0; i < 10; i++) sum += analogRead(SOIL_PIN);     // lấy trung bình để bớt nhiễu ADC
+  return sum / 10;
+}
+
+float soilPercent(int raw) {
+  float p = (raw - SOIL_RAW_DRY) * 100.0 / (SOIL_RAW_WET - SOIL_RAW_DRY);
+  return p < 0 ? 0 : (p > 100 ? 100 : p);
+}
+
+#if REAL_HW
+void lightBegin() {
+  Wire.begin(SDA_PIN, SCL_PIN);
+  Wire.beginTransmission(BH1750_ADDR);
+  Wire.write(0x10);                                             // đo liên tục, độ phân giải cao
+  if (Wire.endTransmission() != 0) Serial.println("[BH1750] khong thay cam bien, kiem tra SDA/SCL");
+}
+float readLux() {
+  if (Wire.requestFrom(BH1750_ADDR, 2) != 2) {                  // lỗi đọc: coi như 0 lux (chỉ ảnh hưởng luật tránh nắng gắt), thử khởi động lại
+    Serial.println("[BH1750] loi doc");
+    lightBegin();
+    return 0;
+  }
+  uint16_t v = Wire.read() << 8;
+  v |= Wire.read();
+  return v / 1.2;
+}
+#else
+void lightBegin() {}
+float readLux() { return analogRead(LDR_PIN) * 100000.0 / 4095.0; }   // quy đổi thô, chỉ để mô phỏng
+#endif
+
+// ---- Gửi dữ liệu ----
+// LOW_POWER: báo kèm thời gian ngủ để backend không coi là mất tín hiệu giữa hai lần thức
+const char *statusOnline() {
+  static char b[48];
+  if (!LOW_POWER) return "{\"online\": true}";
+  snprintf(b, sizeof(b), "{\"online\": true, \"sleep_s\": %u}", (unsigned)SLEEP_S);
+  return b;
+}
+
+bool publishSample(const Sample &s) {
   JsonDocument d;
-  d["ts"] = s.ts; d["device"] = DEVICE; d["temp"] = s.temp; d["hum"] = s.hum; d["soil"] = s.soil;
+  d["ts"] = bootEpoch + s.up; d["device"] = DEVICE; d["temp"] = s.temp; d["hum"] = s.hum; d["soil"] = s.soil;
   d["lux"] = (int)s.lux; d["pump"] = s.pump ? 1 : 0; d["mode"] = s.mode; d["rule"] = s.rule;
   if (s.thr >= 0) d["thr"] = s.thr; else d["thr"] = nullptr;
-  serializeJson(d, out, n);
+  char msg[300];
+  serializeJson(d, msg, sizeof(msg));
+  if (!mqtt.publish(tTelemetry.c_str(), msg)) return false;
+  if (s.event) mqtt.publish(tEvent.c_str(), msg);
+  Serial.println(msg);
+  return true;
 }
 
 void pushBuffer(const Sample &s) {
-  if (bufCount == BUF_MAX) { bufHead = (bufHead + 1) % BUF_MAX; bufCount--; }   // đầy thì bỏ mẫu cũ nhất
+  if (bufCount == BUF_MAX) { bufHead = (bufHead + 1) % BUF_MAX; bufCount--; }   // đầy thì bỏ bản ghi cũ nhất
   buf[(bufHead + bufCount) % BUF_MAX] = s;
   bufCount++;
 }
 
-void flushBuffer() {
-  char msg[300];
-  while (bufCount > 0 && mqtt.connected()) {                    // đẩy bù mẫu cũ, giữ timestamp gốc
-    serializeSample(buf[bufHead], msg, sizeof(msg));
-    if (!mqtt.publish(tTelemetry.c_str(), msg)) break;          // gửi lỗi thì giữ mẫu trong đệm, thử lại lần sau
+void rememberSent(const Sample &s) {
+  recent[recentNext] = s;
+  recentNext = (recentNext + 1) % RECENT_MAX;
+  if (recentCount < RECENT_MAX) recentCount++;
+}
+
+void resendRecent() {                                           // gọi ngay sau khi MQTT nối lại
+  if (!bootEpoch || recentCount == 0) return;
+  Serial.printf("[MQTT] gui lai %d ban ghi gan nhat (phong mat luc rot mang)\n", recentCount);
+  int start = (recentNext - recentCount + RECENT_MAX) % RECENT_MAX;
+  for (int i = 0; i < recentCount; i++) publishSample(recent[(start + i) % RECENT_MAX]);
+}
+
+void flushBuffer() {                                            // cần có giờ (bootEpoch) mới ghi được timestamp
+  bool any = false;
+  while (bufCount > 0 && bootEpoch && mqtt.connected()) {
+    if (!publishSample(buf[bufHead])) break;                    // lỗi thì giữ lại, thử lại lần sau
+    rememberSent(buf[bufHead]);
     bufHead = (bufHead + 1) % BUF_MAX; bufCount--;
+    any = true;
     mqtt.loop();
   }
+  if (any) mqtt.publish(tStatus.c_str(), statusOnline(), true);
 }
 
-// ---- Kết nối lại, không chặn loop(): chỉ thử mỗi 3 giây ----
-void tryReconnect() {
-  if (WiFi.status() != WL_CONNECTED || mqtt.connected() || millis() - lastReconnect < 3000) return;
-  lastReconnect = millis();
-  Serial.printf("[MQTT] ket noi lai, state truoc do=%d (-4 het han keepalive, -3 mat ket noi, -1 da ngat)\n", mqtt.state());
-  if (mqtt.connect(clientId.c_str(), nullptr, nullptr, tStatus.c_str(), 1, true, "{\"online\": false}")) {
-    mqtt.publish(tStatus.c_str(), "{\"online\": true}", true);
-    bool sub = mqtt.subscribe(tCmd.c_str(), 1);
-    Serial.printf("[MQTT] connected, subscribe=%d, connected()=%d\n", sub, mqtt.connected());
+// ---- Điều khiển: chạy kể cả khi không có mạng ----
+// Hẹn giờ cắt bơm độc lập với loop(): khi lệnh mạng bị treo (DNS/TCP chờ vài giây) bơm vẫn tắt đúng hạn.
+esp_timer_handle_t pumpGuard = nullptr;
+volatile bool guardFired = false;
+volatile uint32_t guardOffAt = 0;
+void pumpGuardCb(void *) {
+  digitalWrite(PUMP_PIN, !PUMP_ON_LEVEL);
+  guardOffAt = uptimeS();
+  guardFired = true;
+}
+
+void setPump(bool on) {
+  digitalWrite(PUMP_PIN, on ? PUMP_ON_LEVEL : !PUMP_ON_LEVEL);
+  if (on == pumpOn) return;
+  pumpOn = on; everPumped = true; pumpChangedAt = uptimeS();
+  esp_timer_stop(pumpGuard);
+  if (on) { guardFired = false; esp_timer_start_once(pumpGuard, (uint64_t)AGRI_MAX_RUN_S * 1000000ULL); }
+  else if (guardFired) { pumpChangedAt = guardOffAt; guardFired = false; }   // tính giờ nghỉ R5 từ lúc rơ-le thật sự tắt
+}
+
+void controlStep() {
+  uint32_t up = uptimeS();
+
+  TempAndHumidity th = dht.getTempAndHumidity();
+  if (dht.getStatus() == 0 && !isnan(th.temperature) && !isnan(th.humidity)) {
+    lastTemp = th.temperature; lastHum = th.humidity; lastDhtOk = up; dhtEverOk = true;
   } else {
-    Serial.printf("[MQTT] connect failed, state=%d\n", mqtt.state());
+    Serial.println("[DHT] loi doc cam bien");
+  }
+  int rawSoil = readSoilRaw();
+  float soil = soilPercent(rawSoil);
+  float lux = readLux();
+  bool sensorOk = dhtEverOk && up - lastDhtOk <= SENSOR_TIMEOUT_S && rawSoil > SOIL_RAW_FAULT;
+
+  uint32_t runS = pumpOn ? up - pumpChangedAt : 0;
+  unsigned long idleS = (!pumpOn && everPumped) ? up - pumpChangedAt : 99999;
+
+  if (!autoMode && up - lastLinkOk > MANUAL_LOST_S) {           // không còn điều khiển được từ xa
+    autoMode = true; manualPump = false;
+    Serial.println("[MODE] mat ket noi, tu chuyen ve tu dong");
+  }
+
+  const char *rule = "M_MANUAL";
+  double thr = -1;
+  bool want = manualPump;
+  if (!autoMode) {
+    if (pumpOn && runS >= AGRI_MAX_RUN_S) { manualPump = want = false; rule = "M_MAX_RUNTIME"; }
+  } else if (!sensorOk) {
+    want = false; rule = "S_SENSOR_FAULT";
+  } else {
+    want = agriDecide(soil, lastTemp, lastHum, lux, pumpOn, runS, idleS, &rule, &thr);
+  }
+  bool changed = want != pumpOn;
+  setPump(want);
+  if (changed) Serial.printf("[PUMP] %s (%s)%s\n", pumpOn ? "ON" : "OFF", rule,
+                             !pumpOn && uptimeS() > pumpChangedAt ? " - re-le da tat dung han boi hen gio" : "");
+
+  bool periodic = !LOW_POWER && (long)(millis() - nextReport) >= 0;   // LOW_POWER: mỗi lần thức gửi 1 bản (forceReport)
+  if (!periodic && !changed && !forceReport) return;
+  nextReport = millis() + REPORT_MS;
+  forceReport = false;
+  Serial.printf("[ADC] soil_raw=%d -> %.1f%% | %.1f C, %.1f %%RH, %d lux | %s %s\n",
+                rawSoil, soil, lastTemp, lastHum, (int)lux, autoMode ? "auto" : "manual", rule);
+  if (!dhtEverOk) return;                                       // chưa từng đọc được DHT22: không gửi số liệu bịa
+
+  Sample s;
+  s.up = up; s.temp = lastTemp; s.hum = lastHum; s.soil = soil; s.lux = lux; s.pump = pumpOn; s.event = changed; s.thr = (float)thr;
+  strlcpy(s.mode, autoMode ? "auto" : "manual", sizeof(s.mode));
+  strlcpy(s.rule, rule, sizeof(s.rule));
+  pushBuffer(s);                                                // mọi bản ghi đi qua đệm, gửi được mới xóa
+  flushBuffer();
+  if (bufCount > 0) Serial.printf("[BUFFER] %d ban ghi cho gui\n", bufCount);
+}
+
+// ---- Mạng: không được chặn phần điều khiển ----
+void networkStep() {
+  if (WiFi.status() != WL_CONNECTED) {
+    if (millis() - lastWifiTry > 25000) {                       // 25 giây chưa có mạng: tắt radio rồi nối lại
+      lastWifiTry = millis();
+      Serial.println("[WIFI] chua co mang -> ket noi lai (bom van tu dong)");
+      WiFi.disconnect(true);
+      WiFi.mode(WIFI_OFF);
+      delay(300);
+      WiFi.mode(WIFI_STA);
+      WiFi.begin(WIFI_SSID, WIFI_PASS);
+    }
+    return;
+  }
+  lastWifiTry = millis();
+  if (LOW_POWER && !wifiCh) { wifiCh = WiFi.channel(); memcpy(wifiBssid, WiFi.BSSID(), 6); }
+  if (!bootEpoch) {
+    time_t t = time(nullptr);
+    if (t > 1700000000) { bootEpoch = (uint32_t)t - uptimeS(); Serial.println("[NTP] da co gio"); }
+    else if (lastNtp == 0 || millis() - lastNtp > 60000) {     // gọi lại configTime sẽ khởi động lại SNTP, nên chờ đủ lâu
+      lastNtp = millis();
+      configTime(0, 0, "pool.ntp.org", "time.google.com", "time.cloudflare.com");
+      Serial.println("[NTP] dang xin gio...");
+    }
+  }
+  if (!mqtt.connected()) {
+    if (lastReconnect && millis() - lastReconnect < 5000) return;  // lần đầu thử ngay, không chờ 5 s
+    lastReconnect = millis();
+    // LOW_POWER: phiên bền (cleanSession = false) + mã client cố định -> broker giữ lệnh QoS1 gửi tới lúc thiết bị ngủ
+    if (!mqtt.connect(clientId.c_str(), nullptr, nullptr, tStatus.c_str(), 1, true, "{\"online\": false}", !LOW_POWER)) {
+      if (millis() - lastDiag > 15000) { lastDiag = millis(); Serial.printf("[MQTT] chua noi duoc, state=%d\n", mqtt.state()); }
+      return;
+    }
+    mqtt.publish(tStatus.c_str(), statusOnline(), true);
+    mqtt.subscribe(tCmd.c_str(), 1);
+    Serial.println("[MQTT] connected");
+    mqttUpAt = millis();
+    resendRecent();                                             // trước khi đẩy bộ đệm, để giữ đúng thứ tự thời gian
+  }
+  mqtt.loop();
+  if (mqtt.connected()) {
+    lastLinkOk = uptimeS();
+    if (bufCount > 0) flushBuffer();                            // vừa có mạng lại thì đẩy bù ngay, không chờ hết chu kỳ
   }
 }
 
-// In mọi sự kiện Wi-Fi để chẩn đoán; khi bị ngắt in mã lý do (201 = không thấy AP, 15/2 = lỗi bắt tay, 202 = lỗi xác thực)
-void onWifiEvent(arduino_event_id_t event, arduino_event_info_t info) {
-  const char *name = "";
-  if (event == ARDUINO_EVENT_WIFI_STA_START) name = "STA_START";
-  else if (event == ARDUINO_EVENT_WIFI_SCAN_DONE) name = "SCAN_DONE";
-  else if (event == ARDUINO_EVENT_WIFI_STA_CONNECTED) name = "STA_CONNECTED (da lien ket voi AP)";
-  else if (event == ARDUINO_EVENT_WIFI_STA_GOT_IP) name = "GOT_IP (da nhan IP tu DHCP)";
-  else if (event == ARDUINO_EVENT_WIFI_STA_DISCONNECTED) name = "STA_DISCONNECTED";
-  Serial.printf("[EVENT] id=%d %s", (int)event, name);
-  if (event == ARDUINO_EVENT_WIFI_STA_DISCONNECTED) Serial.printf("  (mat ket noi, reason=%d)", info.wifi_sta_disconnected.reason);
-  Serial.println();
+// ---- Deep Sleep ----
+#if LOW_POWER
+bool readyToSleep() {
+  if (!autoMode || pumpOn || !sampledThisWake) return false;    // thủ công hoặc đang bơm: thức hẳn để lệnh <= 5 s
+  if (mqtt.connected() && bufCount == 0 && millis() - mqttUpAt >= CMD_LISTEN_MS) return true;
+  // mạng không lên: ngủ tiếp, đệm vẫn giữ trong RTC RAM. Chưa có giờ NTP thì chờ lâu hơn (không có giờ thì không gửi được đệm)
+  return millis() >= (bootEpoch ? WAKE_NET_MAX_MS : 30000UL);
 }
 
+void goSleep() {
+  unsigned long awakeMs = millis();
+  bool online = mqtt.connected();
+  if (online) {
+    mqtt.loop(); delay(50);
+    mqtt.disconnect();                                          // ngắt chủ động: broker không phát LWT "offline"
+    recentCount = 0;                                            // đã ngắt đúng cách: lần thức sau không cần gửi lại
+  } else wifiCh = 0;                                            // không vào được mạng: lần sau dò lại từ đầu (có thể đổi điểm phát)
+  WiFi.disconnect(true);
+  WiFi.mode(WIFI_OFF);
+  digitalWrite(PUMP_PIN, !PUMP_ON_LEVEL);
+  gpio_hold_en((gpio_num_t)PUMP_PIN);                           // giữ chân rơ-le ở mức TẮT trong lúc ngủ (không để thả nổi)
+  upBase = uptimeS() + SLEEP_S;
+  Serial.printf("[SLEEP] lan %u: thuc %.1f s, %s, dem %d -> ngu %u s\n", wakeCount, awakeMs / 1000.0,
+                online ? "da gui" : "KHONG co mang", bufCount, SLEEP_S);
+  Serial.flush();
+  esp_sleep_enable_timer_wakeup((uint64_t)SLEEP_S * 1000000ULL);
+  esp_deep_sleep_start();
+}
+#endif
+
 void setup() {
-  Serial.begin(115200);
+  digitalWrite(PUMP_PIN, !PUMP_ON_LEVEL);                       // đặt mức TẮT trước khi bật ngõ ra, tránh bơm giật lúc khởi động
   pinMode(PUMP_PIN, OUTPUT);
-  digitalWrite(PUMP_PIN, LOW);
+  digitalWrite(PUMP_PIN, !PUMP_ON_LEVEL);
+  gpio_hold_dis((gpio_num_t)PUMP_PIN);                          // thức dậy từ Deep Sleep: nhả chân rơ-le (đã đặt mức TẮT ở trên)
+  Serial.begin(115200);
+  bool fromSleep = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER;
+  if (!fromSleep) { upBase = 0; clientNo = esp_random(); }      // bật điện/nạp lại: bắt đầu từ đầu
+  else {
+    wakeCount++;
+    time_t t = time(nullptr);                                   // đồng hồ RTC vẫn chạy khi ngủ: chỉnh lại uptime cho khớp giờ thật
+    if (bootEpoch && t > 1700000000) upBase = (uint32_t)t - bootEpoch - (uint32_t)(esp_timer_get_time() / 1000000ULL);
+  }
   dht.setup(DHT_PIN, DHTesp::DHT22);
+  lightBegin();
   String base = String(TOPIC_ROOT) + "/" + DEVICE;
   tTelemetry = base + "/telemetry"; tEvent = base + "/event"; tStatus = base + "/status"; tCmd = base + "/cmd";
-  // clientId được đặt trong loop() sau khi có giờ NTP: mỗi lần chạy một mã khác nhau (broker công cộng chỉ cho 1 kết nối/mã client)
-  WiFi.onEvent(onWifiEvent);
+  if (!LOW_POWER) clientNo = esp_random();
+  clientId = String("agri-") + String(clientNo, HEX);          // broker công cộng chỉ cho 1 kết nối mỗi mã client
+  const esp_timer_create_args_t ga = { .callback = pumpGuardCb, .arg = nullptr, .dispatch_method = ESP_TIMER_TASK, .name = "pump_guard" };
+  esp_timer_create(&ga, &pumpGuard);
   WiFi.mode(WIFI_STA);
-  int n = WiFi.scanNetworks();                                  // cùng trình tự với wifi_test.ino (đã nối được trên Wokwi)
-  Serial.printf("[WIFI] quet thay %d mang\n", n);
-  WiFi.begin(WIFI_SSID, "", 6);
+  if (LOW_POWER && fromSleep && wifiCh) WiFi.begin(WIFI_SSID, WIFI_PASS, wifiCh, wifiBssid);   // bỏ qua bước quét kênh
+  else WiFi.begin(WIFI_SSID, WIFI_PASS);
+  lastWifiTry = millis();
   mqtt.setServer(MQTT_HOST, MQTT_PORT);
   mqtt.setCallback(onMessage);
   mqtt.setBufferSize(512);
   mqtt.setKeepAlive(30);
-  mqtt.setSocketTimeout(5);
-  Serial.println("[BOOT] Smart Agriculture node v12");
+  mqtt.setSocketTimeout(3);
+  if (fromSleep) Serial.printf("[WAKE] thuc lan %u (uptime %u s)\n", wakeCount, uptimeS());
+  else Serial.printf("[BOOT] Smart Agriculture node v14 (LOW_POWER %d)\n", LOW_POWER);
 }
 
-void mainStep() {
-  if (!wifiAnnounced && WiFi.status() == WL_CONNECTED) {
-    wifiAnnounced = true;
-    Serial.printf("[WIFI] connected, IP=%s gateway=%s mask=%s dns=%s\n", WiFi.localIP().toString().c_str(), WiFi.gatewayIP().toString().c_str(),
-                  WiFi.subnetMask().toString().c_str(), WiFi.dnsIP().toString().c_str());   // số liệu thật của mạng Wokwi, để dựng phương án IP tĩnh nếu DHCP hỏng
-  }
-  if (WiFi.status() != WL_CONNECTED) {
-    if (millis() - lastWifiTry > 25000) {                       // sau 25 giây vẫn chưa có IP: tắt hẳn radio Wi-Fi rồi bật lại (reset cả DHCP)
-      lastWifiTry = millis();
-      Serial.println("[WIFI] 25 giay chua co IP -> reset radio Wi-Fi va ket noi lai");
-      WiFi.disconnect(true);
-      WiFi.mode(WIFI_OFF);
-      delay(300);                                               // chỉ nằm trong nhánh phục hồi lỗi, không ảnh hưởng vòng lặp bình thường
-      WiFi.mode(WIFI_STA);
-      WiFi.begin(WIFI_SSID, "", 6);
-    }
-    diag("cho Wi-Fi");
-    return;
-  }
-  time_t t = time(nullptr);
-  if (t < 1700000000) {                                         // chưa có giờ: xin NTP (sau khi đã có Wi-Fi), thử lại mỗi 10 giây; chưa lấy mẫu để timestamp không sai
-    if (lastNtp == 0 || millis() - lastNtp > 10000) { lastNtp = millis(); configTime(0, 0, "pool.ntp.org", "time.google.com", "time.cloudflare.com"); Serial.println("[NTP] dang xin gio..."); }
-    diag("cho dong bo gio NTP");
-    return;
-  }
-  if (clientId.length() == 0) {                                 // mã client duy nhất mỗi lần chạy: gắn thêm giờ hiện tại
-    clientId = String("agri-20230042-") + String((uint32_t)t, HEX);
-    Serial.printf("[MQTT] clientId=%s\n", clientId.c_str());
-  }
-  bool nowConn = mqtt.connected();                              // báo lý do rớt kết nối TRƯỚC khi kết nối lại (-3: mất kết nối, -4: quá hạn)
-  if (wasConnected && !nowConn) Serial.printf("[MQTT] mat ket noi, state=%d, uptime=%lus\n", mqtt.state(), millis() / 1000);
-  tryReconnect();
-  if (!mqtt.loop() && nowConn) Serial.printf("[MQTT] loop() tra ve false, state=%d\n", mqtt.state());
-  wasConnected = mqtt.connected();
-
-  unsigned long now = millis();
-  bool due = (long)(now - nextDue) >= 0;
-  if (!due && !forceReport) return;                             // chưa tới chu kỳ và không có lệnh mới
-
-  TempAndHumidity th = dht.getTempAndHumidity();
-  if (dht.getStatus() != 0) {                                   // lỗi đọc cảm biến: thử lại sau 2 giây
-    Serial.println("[DHT] loi doc cam bien");
-    nextDue = now + 2000; forceReport = false;
-    return;
-  }
-  int rawSoil = analogRead(SOIL_PIN), rawLdr = analogRead(LDR_PIN);
-  Serial.printf("[ADC] soil_raw=%d (0-4095)  ldr_raw=%d (0-4095)\n", rawSoil, rawLdr);   // giá trị thô: kiểm tra biến trở/quang trở có đổi khi kéo thanh trượt không
-  float soil = rawSoil * 100.0 / 4095.0;
-  float lux = rawLdr * 100000.0 / 4095.0;                       // quy đổi thô, chỉ để mô phỏng
-
-  unsigned long dt = lastSampleMs ? (now - lastSampleMs) / 1000 : 0;
-  lastSampleMs = now;
-
-  const char *rule = "M_MANUAL";
-  double thr = -1;
-  bool newPump = manualPump;
-  if (autoMode) newPump = agriDecide(soil, th.temperature, th.humidity, lux, pumpOn, runS, idleS, &rule, &thr);
-  if (pumpOn) runS += dt; else idleS += dt;                     // thời gian đã chạy / đã nghỉ liên tục
-  if (newPump && !pumpOn) runS = 0;
-  if (!newPump && pumpOn) idleS = 0;
-  bool changed = newPump != pumpOn;
-  pumpOn = newPump;
-  digitalWrite(PUMP_PIN, pumpOn ? HIGH : LOW);
-
-  Sample s;
-  s.ts = (uint32_t)t; s.temp = th.temperature; s.hum = th.humidity; s.soil = soil; s.lux = lux; s.pump = pumpOn; s.thr = (float)thr;
-  strlcpy(s.mode, autoMode ? "auto" : "manual", sizeof(s.mode));
-  strlcpy(s.rule, rule, sizeof(s.rule));
-
-  char msg[300];
-  serializeSample(s, msg, sizeof(msg));
-  Serial.println(msg);
-  if (changed) Serial.printf("[PUMP] %s (%s)\n", pumpOn ? "ON" : "OFF", rule);
-
-  bool sent = false;
-  if (mqtt.connected()) {
-    flushBuffer();
-    if (bufCount == 0) {
-      sent = mqtt.publish(tTelemetry.c_str(), msg);
-      Serial.printf("[MQTT] publish telemetry=%d, connected()=%d, state=%d\n", sent, mqtt.connected(), mqtt.state());
-      if (sent && changed) mqtt.publish(tEvent.c_str(), msg);
-      if (sent) mqtt.publish(tStatus.c_str(), "{\"online\": true}", true);   // nhắc lại "online": bản tin Last Will của phiên cũ có thể đến muộn và đè trạng thái
-      if (!sent) Serial.printf("[MQTT] publish loi, state=%d\n", mqtt.state());
-    }
-  }
-  if (!sent) {                                                  // chưa gửi được (mất kết nối hoặc còn mẫu cũ chưa đẩy hết): lưu đệm, không làm mất dữ liệu
-    pushBuffer(s);
-    Serial.printf("[BUFFER] %d mau\n", bufCount);
-  }
-  nextDue = now + REPORT_MS;
-  forceReport = false;
-}
-
-// Quay vòng không nghỉ làm gọi mqtt.connected()/WiFi.status() hàng nghìn lần mỗi giây; sketch thử mqtt_test.ino (có delay nhỏ) giữ kết nối ổn trong khi bản này bị rớt.
-// delay(10) ở đây chỉ để nhường CPU cho tầng mạng, không dùng để chờ chu kỳ báo cáo (chu kỳ dùng millis() như cũ).
+// delay(10) chỉ để nhường CPU cho tầng mạng; các chu kỳ đều tính bằng millis().
 void loop() {
-  mainStep();
+  networkStep();
+  if ((long)(millis() - nextSample) >= 0) {
+    nextSample = millis() + SAMPLE_MS;
+    controlStep();
+    sampledThisWake = true;
+  }
+#if LOW_POWER
+  if (readyToSleep()) goSleep();
+#endif
   delay(10);
 }
