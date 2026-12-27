@@ -183,7 +183,6 @@ bullets(s, [("h", "Người dùng"), "Hộ trồng rau, vườn nhà, nhà màng
             ("h", "Hướng giải quyết"), "Ngưỡng tưới thay đổi theo nhiệt độ và độ ẩm không khí",
             "ESP32 tự quyết định tại chỗ, mất mạng vẫn tưới",
             "Theo dõi, điều khiển qua web và điện thoại"], size=20, space=6)
-notes(s, "Điểm khác biệt: ngưỡng động và quyết định tại biên (ESP32), không phụ thuộc server.")
 
 s = new_slide("Yêu cầu chức năng và kết quả")
 table(s, 0.4, 1.1, [0.9, 6.3, 1.4, 2.8], [["Mã", "Yêu cầu", "Kết quả", "Bằng chứng"],
@@ -202,7 +201,6 @@ table(s, 0.4, 1.1, [0.9, 3.4, 2.4, 1.6, 3.1], [["Mã", "Yêu cầu", "Chỉ tiê
       ["NFR4", "Tiết kiệm năng lượng", "Pin ≥ 6 tháng", "Một phần", "Deep Sleep chạy; ước tính ~2,8 tháng"],
       ["NFR5", "Chạy ngoài trời", "IP65, 50 °C", "Chưa làm", "Chạy trong nhà"],
       ["NFR6", "Bảo mật", "TLS, JWT", "Đạt", "MQTT TLS 8883 + tài khoản + ACL; JWT"]], size=14, row_h=0.62)
-notes(s, "Nói thẳng phần chưa đạt: NFR5 chưa làm, NFR3 mới thử 3,5 phút, pin chỉ ước tính. NFR6: broker riêng TLS chạy trên laptop, ESP32 phải cùng mạng.")
 
 # ---------------- kiến trúc ----------------
 s = new_slide("Kiến trúc hệ thống 4 lớp")
@@ -331,8 +329,6 @@ table(s, 0.4, 1.0, [1.7, 5.9, 3.8], [["Lớp", "Đã làm", "Còn lại / rủi 
       ["Truy cập ngoài", "Cloudflare Tunnel: HTTPS, không mở cổng router", "Ai có link vẫn thấy trang đăng nhập"]], size=12, row_h=0.9)
 label(s, 0.4, 5.65, 11.4, "Đã thử trên broker: không tài khoản, sai mật khẩu, không có CA, kết nối không mã hóa đều bị từ chối; "
       "thiết bị giả gửi dữ liệu thay thiết bị khác hoặc tự gửi lệnh đều bị chặn.", size=13, align=PP_ALIGN.LEFT, color="C00000")
-notes(s, "Trước đây dùng broker công cộng không TLS: ai biết topic là gửi thẳng lệnh tới ESP32. Nay chuyển sang Mosquitto riêng TLS + tài khoản + ACL. "
-         "Vẫn giữ được chế độ broker công cộng để dự phòng (make_real.py --public), chế độ đó không an toàn.")
 
 # ---------------- thực nghiệm ----------------
 s = new_slide("Kịch bản thực nghiệm trên mạch thật")
@@ -358,7 +354,6 @@ if os.path.exists(VIDEO):
           ["2:06", "Biểu đồ lịch sử, nhật ký bơm"]], size=13, row_h=0.6)
     label(s, 0.4, 5.45, 11.4, "Quay ngày 27/12/2026 với broker riêng TLS, hotspot 4G. Video 2 phút 45 giây: docs/video/demo_mach_that.mp4 (mở riêng).",
           size=13, align=PP_ALIGN.LEFT, color="555555")
-    notes(s, "Phát video, nói theo cột bên phải. Lúc rút dây khi đang Thủ công app còn hiện 100%; về Tự động mới khóa bơm và hiện Lỗi (Thủ công bỏ qua khóa lỗi).")
 
 s = new_slide("T1 – Tưới tự động")
 if fig("t1_tuoi_tu_dong.png"): picture(s, fig("t1_tuoi_tu_dong.png"), 0.4, 1.0, 11.2, 4.4)
@@ -445,6 +440,21 @@ for sh in keep_thanks.shapes:
         sh.text_frame.paragraphs[0].runs[0].font.name = FONT
         sh.left, sh.width = Inches(0.4), Inches(11.5)
         for p in sh.text_frame.paragraphs: p.alignment = PP_ALIGN.CENTER
+
+# ---------------- ghi chú thuyết trình (docs/slide_notes.py) ----------------
+from slide_notes import NOTES
+def slide_title(sl):
+    return sl.shapes.title.text_frame.text.strip() if sl.shapes.title is not None and sl not in (keep_title, keep_thanks) else None
+md = ["# Ghi chú thuyết trình – Nhóm STM32", "", "Sinh tự động từ docs/slide_notes.py (cũng nằm trong phần Notes của từng slide).", ""]
+deck = [keep_title] + [sl for sl in prs.slides if sl not in orig] + [keep_thanks]
+missing = []
+for i, sl in enumerate(deck, 1):
+    key = "__cover__" if sl is keep_title else "__thanks__" if sl is keep_thanks else slide_title(sl)
+    if key not in NOTES: missing.append(key); continue
+    notes(sl, NOTES[key])
+    md += [f"## Slide {i}: " + {"__cover__": "Bìa", "__thanks__": "Cảm ơn"}.get(key, key), "", NOTES[key], ""]
+if missing: print("Slide chưa có ghi chú:", missing)
+open(os.path.join(HERE, "GHI_CHU_THUYET_TRINH.md"), "w", encoding="utf-8").write("\n".join(md))
 
 lst = prs.slides._sldIdLst
 ids = list(lst)
