@@ -1,0 +1,5 @@
+# Ngữ cảnh build của backend/Dockerfile là thư mục gốc repo: chỉ cần backend/ và web/
+*
+!backend/app.py
+!backend/requirements.txt
+!web/

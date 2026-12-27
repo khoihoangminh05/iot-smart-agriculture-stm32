@@ -2,7 +2,8 @@
 // Luồng: đọc cảm biến mỗi 2 giây -> thuật toán ngưỡng động chạy tại biên (agri_logic.h) -> bật/tắt bơm.
 // Phần điều khiển KHÔNG phụ thuộc mạng. Mạng chỉ dùng để gửi MQTT telemetry/event và nhận lệnh.
 // Mất mạng: lưu đệm trong RAM, kết nối lại thì đẩy bù kèm đúng thời điểm đo.
-// LOW_POWER 1: Deep Sleep giữa các chu kỳ (đệm + trạng thái giữ trong RTC RAM). Chưa làm: TLS, lưu đệm vào flash.
+// LOW_POWER 1: Deep Sleep giữa các chu kỳ (đệm + trạng thái giữ trong RTC RAM). Chưa làm: lưu đệm vào flash.
+// Có broker.h (infra/setup_broker.py tạo): nối broker riêng qua TLS 8883 + tài khoản; không có thì dùng broker công cộng.
 
 #define REAL_HW   0            // 0: mạch ảo Wokwi (biến trở, quang trở, LED) | 1: linh kiện thật (cảm biến đất điện dung, BH1750, rơ-le)
 #define DEMO_MODE 1            // 1: thời gian rút ngắn để trình diễn | 0: thông số của đề (báo cáo 5 phút, bơm tối đa 10 phút, nghỉ 15 phút)
@@ -24,8 +25,11 @@ const uint32_t SLEEP_S = 300;                   // thật: 5 phút đo một l�
 #endif
 const unsigned long WAKE_NET_MAX_MS = 12000;    // thức tối đa 12 s chờ Wi-Fi/MQTT, quá thì ngủ tiếp (dữ liệu vẫn trong đệm)
 const unsigned long CMD_LISTEN_MS = 1000;       // sau khi nối MQTT, thức thêm 1 s để nhận lệnh broker giữ hộ
+// Lệnh cũ hơn mức này thì bỏ (broker giữ hộ quá lâu). Khi ngủ, lệnh phải chờ tới lần thức sau nên cho thêm 1 chu kỳ ngủ
+const long CMD_MAX_AGE_S = LOW_POWER ? (long)SLEEP_S + 30 : 60;
 
 #include <WiFi.h>
+#include <WiFiClientSecure.h>
 #include <Wire.h>
 #include <PubSubClient.h>
 #include <ArduinoJson.h>
@@ -39,6 +43,9 @@ const unsigned long CMD_LISTEN_MS = 1000;       // sau khi nối MQTT, thức th
 // ---- Cấu hình ----
 #if REAL_HW
   #include "secrets.h"                          // WIFI_SSID, WIFI_PASS (chép từ secrets.example.h, KHÔNG đưa lên git)
+  #if __has_include("broker.h")
+    #include "broker.h"                         // MQTT_SECURE, MQTT_HOST/PORT/SNI/USER/PASS/CA
+  #endif
 const char DEVICE[] = "esp32-garden";
 const int SOIL_RAW_DRY = 2257;                  // HIỆU CHUẨN: soil_raw khi cảm biến để khô ngoài không khí
 const int SOIL_RAW_WET = 816;                   // HIỆU CHUẨN: soil_raw khi cắm vào cốc nước (không ngập phần mạch)
@@ -51,8 +58,12 @@ const char DEVICE[] = "esp32-wokwi";
 const int SOIL_RAW_DRY = 0, SOIL_RAW_WET = 4095, SOIL_RAW_FAULT = -1;
 const int PUMP_ON_LEVEL = HIGH;
 #endif
-const char MQTT_HOST[] = "broker.hivemq.com";   // broker công cộng, chỉ để demo
+#ifndef MQTT_SECURE
+#define MQTT_SECURE 0
+const char MQTT_HOST[] = "broker.hivemq.com";   // broker công cộng, không mã hóa, không tài khoản: chỉ để demo
 const int  MQTT_PORT = 1883;
+const char *MQTT_USER = nullptr, *MQTT_PASS = nullptr;
+#endif
 const char TOPIC_ROOT[] = "stm32nhom02/agri";   // phải trùng TOPIC_ROOT của backend
 const int DHT_PIN = 15, SOIL_PIN = 34, LDR_PIN = 35, PUMP_PIN = 32;
 const int SDA_PIN = 21, SCL_PIN = 22, BH1750_ADDR = 0x23;
@@ -72,9 +83,22 @@ RTC_DATA_ATTR int bufHead = 0, bufCount = 0;
 const int RECENT_MAX = 3;
 RTC_DATA_ATTR Sample recent[RECENT_MAX];
 RTC_DATA_ATTR int recentNext = 0, recentCount = 0;
+RTC_DATA_ATTR uint8_t wifiIdx = 0;               // đang dùng mạng nào (secrets.h có thể khai báo thêm WIFI_SSID2)
+
+// Hai mạng Wi-Fi (vd hotspot điện thoại + router): mất mạng thì lần thử sau đổi sang mạng kia
+void wifiBegin(int32_t ch = 0, const uint8_t *bssid = nullptr) {
+#ifdef WIFI_SSID2
+  if (wifiIdx) { WiFi.begin(WIFI_SSID2, WIFI_PASS2, ch, bssid); return; }
+#endif
+  WiFi.begin(WIFI_SSID, WIFI_PASS, ch, bssid);
+}
 
 DHTesp dht;
+#if MQTT_SECURE
+WiFiClientSecure net;                           // TLS: kiểm tra chứng chỉ broker bằng CA của nhóm (không dùng setInsecure)
+#else
 WiFiClient net;
+#endif
 PubSubClient mqtt(net);
 String tTelemetry, tEvent, tStatus, tCmd, clientId;
 
@@ -96,7 +120,7 @@ void onMessage(char *topic, byte *payload, unsigned int len) {
   if (deserializeJson(d, payload, len)) return;                 // JSON hỏng thì bỏ qua
   uint32_t sent = d["ts"] | 0, now = bootEpoch ? bootEpoch + uptimeS() : 0;
   long age = (sent && now) ? (long)now - (long)sent : -1;
-  if (age > 60) {                                               // lệnh broker giữ hộ quá lâu (lúc ngủ/mất mạng): bỏ qua
+  if (age > CMD_MAX_AGE_S) {                                    // lệnh broker giữ hộ quá lâu (lúc ngủ/mất mạng): bỏ qua
     Serial.printf("[CMD] bo qua lenh cu %ld s\n", age);
     return;
   }
@@ -283,7 +307,10 @@ void networkStep() {
       WiFi.mode(WIFI_OFF);
       delay(300);
       WiFi.mode(WIFI_STA);
-      WiFi.begin(WIFI_SSID, WIFI_PASS);
+#ifdef WIFI_SSID2
+      wifiIdx ^= 1; wifiCh = 0;
+#endif
+      wifiBegin();
     }
     return;
   }
@@ -302,7 +329,19 @@ void networkStep() {
     if (lastReconnect && millis() - lastReconnect < 5000) return;  // lần đầu thử ngay, không chờ 5 s
     lastReconnect = millis();
     // LOW_POWER: phiên bền (cleanSession = false) + mã client cố định -> broker giữ lệnh QoS1 gửi tới lúc thiết bị ngủ
-    if (!mqtt.connect(clientId.c_str(), nullptr, nullptr, tStatus.c_str(), 1, true, "{\"online\": false}", !LOW_POWER)) {
+#if MQTT_SECURE
+    // Tự mở socket TLS: nối tới IP laptop nhưng kiểm tra chứng chỉ theo tên MQTT_SNI ("agri-broker"),
+    // nên laptop đổi IP không phải tạo lại chứng chỉ. PubSubClient thấy socket đã mở thì dùng luôn.
+    if (!net.connected()) {
+      IPAddress ip;
+      if (!ip.fromString(MQTT_HOST) && !WiFi.hostByName(MQTT_HOST, ip)) return;
+      if (!net.connect(ip, MQTT_PORT, MQTT_SNI, MQTT_CA, nullptr, nullptr)) {
+        if (millis() - lastDiag > 15000) { lastDiag = millis(); Serial.printf("[MQTT] TLS khong noi duoc %s:%d (sai CA/chung chi hoac broker tat)\n", MQTT_HOST, MQTT_PORT); }
+        return;
+      }
+    }
+#endif
+    if (!mqtt.connect(clientId.c_str(), MQTT_USER, MQTT_PASS, tStatus.c_str(), 1, true, "{\"online\": false}", !LOW_POWER)) {
       if (millis() - lastDiag > 15000) { lastDiag = millis(); Serial.printf("[MQTT] chua noi duoc, state=%d\n", mqtt.state()); }
       return;
     }
@@ -371,16 +410,19 @@ void setup() {
   const esp_timer_create_args_t ga = { .callback = pumpGuardCb, .arg = nullptr, .dispatch_method = ESP_TIMER_TASK, .name = "pump_guard" };
   esp_timer_create(&ga, &pumpGuard);
   WiFi.mode(WIFI_STA);
-  if (LOW_POWER && fromSleep && wifiCh) WiFi.begin(WIFI_SSID, WIFI_PASS, wifiCh, wifiBssid);   // bỏ qua bước quét kênh
-  else WiFi.begin(WIFI_SSID, WIFI_PASS);
+  if (LOW_POWER && fromSleep && wifiCh) wifiBegin(wifiCh, wifiBssid);   // bỏ qua bước quét kênh
+  else wifiBegin();
   lastWifiTry = millis();
   mqtt.setServer(MQTT_HOST, MQTT_PORT);
+#if MQTT_SECURE
+  net.setHandshakeTimeout(5);                                   // giây: TLS treo thì bỏ, vòng lặp chạy tiếp (bơm có hẹn giờ riêng)
+#endif
   mqtt.setCallback(onMessage);
   mqtt.setBufferSize(512);
   mqtt.setKeepAlive(30);
   mqtt.setSocketTimeout(3);
   if (fromSleep) Serial.printf("[WAKE] thuc lan %u (uptime %u s)\n", wakeCount, uptimeS());
-  else Serial.printf("[BOOT] Smart Agriculture node v14 (LOW_POWER %d)\n", LOW_POWER);
+  else Serial.printf("[BOOT] Smart Agriculture node v15 (LOW_POWER %d, MQTT %s:%d%s)\n", LOW_POWER, MQTT_HOST, MQTT_PORT, MQTT_SECURE ? " TLS" : "");
 }
 
 // delay(10) chỉ để nhường CPU cho tầng mạng; các chu kỳ đều tính bằng millis().

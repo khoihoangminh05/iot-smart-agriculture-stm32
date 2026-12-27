@@ -20,7 +20,14 @@ let token = localStorage.getItem("agri_token"), device = null, hours = 24, last 
 
 const fmt = t => new Date(t * 1000).toLocaleString("vi-VN");
 const num = (v, d = 1) => v == null ? "–" : Number(v).toFixed(d);
-async function api(path, opt) { const r = await fetch(path, opt); if (!r.ok) throw new Error(r.status); return r.json(); }
+// Gửi kèm token nếu đã đăng nhập (backend có thể bật PROTECT_READ: đọc dữ liệu cũng cần JWT)
+async function api(path, opt = {}) {
+  const headers = { ...(opt.headers || {}) };
+  if (token && !headers.Authorization) headers.Authorization = "Bearer " + token;
+  const r = await fetch(path, { ...opt, headers });
+  if (!r.ok) { const e = new Error(r.status); try { e.detail = (await r.json()).detail; } catch {} throw e; }
+  return r.json();
+}
 
 // ---------- đăng nhập / lệnh ----------
 if (token && tokenExp(token) < Date.now()) saveToken(null);
@@ -31,8 +38,8 @@ $("loginForm").onsubmit = async e => {
   e.preventDefault();
   try {
     const r = await api("/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: $("u").value, password: $("p").value }) });
-    saveToken(r.token); $("p").value = ""; $("loginMsg").textContent = ""; $("loginDlg").close(); refreshControls();
-  } catch { $("loginMsg").textContent = "Sai tài khoản hoặc mật khẩu"; }
+    saveToken(r.token); $("p").value = ""; $("loginMsg").textContent = ""; $("loginDlg").close(); refreshControls(); poll(); loadHeavy(true);
+  } catch (e) { $("loginMsg").textContent = e.message === "429" ? (e.detail || "Sai quá nhiều lần, thử lại sau.") : "Sai tài khoản hoặc mật khẩu"; }
 };
 async function sendCmd(body) {
   if (!token || !device) return;
@@ -58,8 +65,11 @@ function refreshControls() {
 // ---------- dữ liệu ----------
 function render(d) {
   last = d;
-  $("vTemp").textContent = num(d.temp); $("vHum").textContent = num(d.hum, 0); $("vSoil").textContent = num(d.soil); $("vLux").textContent = d.lux >= 1000 ? (d.lux / 1000).toFixed(1) + "k" : Math.round(d.lux);
-  $("soilFill").style.width = Math.max(0, Math.min(100, d.soil)) + "%";
+  // Đứt dây cảm biến đất: raw về 0 nên bị kẹp thành 100 %. Khi firmware báo lỗi cảm biến thì không hiện con số sai đó
+  const soilFault = d.rule === "S_SENSOR_FAULT" && d.soil >= 99.9;
+  $("vTemp").textContent = num(d.temp); $("vHum").textContent = num(d.hum, 0); $("vSoil").textContent = soilFault ? "Lỗi" : num(d.soil); $("vLux").textContent = d.lux >= 1000 ? (d.lux / 1000).toFixed(1) + "k" : Math.round(d.lux);
+  $("soilFill").style.width = soilFault ? "0%" : Math.max(0, Math.min(100, d.soil)) + "%";
+  $("uSoil").style.display = soilFault ? "none" : "";
   const hasThr = d.thr != null;
   $("thrTick").style.display = hasThr ? "block" : "none";
   if (hasThr) $("thrTick").style.left = `calc(${Math.min(100, d.thr)}% - 1px)`;
@@ -90,7 +100,11 @@ async function poll() {
     const d = lat.find(x => x.device === device);
     if (d) render(d); else { $("conn").className = "badge off"; $("conn").textContent = "Chưa có dữ liệu"; }
     $("alerts").innerHTML = al.filter(a => a.device === device).map(a => `<div class="alert">⚠ ${a.msg}</div>`).join("");
-  } catch { $("conn").className = "badge off"; $("conn").textContent = "Mất kết nối máy chủ"; }
+  } catch (e) {
+    $("conn").className = "badge off";
+    if (e.message === "401") { if (token) { saveToken(null); refreshControls(); } $("conn").textContent = "Cần đăng nhập để xem dữ liệu"; }
+    else $("conn").textContent = "Mất kết nối máy chủ";
+  }
 }
 
 async function loadHeavy(force) {

@@ -16,6 +16,18 @@ docs/screenshots/full.png
 # Biến môi trường / khóa bí mật
 secrets.h
 .env
+backend/public_secrets.json
+backend/public_url.txt
+backend/*.pid
+backend/tunnel*.log
+backend/server*.log
+infra/certs/
+infra/passwd
+infra/backend.env
+infra/broker_secrets.json
+firmware/wokwi/broker.h
+firmware/logs/
+firmware/garden/
 *.pem
 *.key
 

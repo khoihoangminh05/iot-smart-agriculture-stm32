@@ -90,7 +90,7 @@ if rows and buf:
     ax2.set_ylabel("bản ghi chờ gửi"); ax2.grid(axis="y", color="#e5e5e5")
     if conn: ax2.annotate(f"nối lại {conn[0]:%H:%M:%S}\ngửi bù {max(by)} bản ghi", (conn[0], max(by) * 0.6), fontsize=9, ha="right", color=RED)
     ax2.xaxis.set_major_locator(md.MinuteLocator()); ax2.xaxis.set_major_formatter(md.DateFormatter("%H:%M"))
-    ax2.text(b, -6, "đệm: theo giờ log Serial (lệch ~4 s so với giờ ESP32)", ha="right", fontsize=8, color=GREY)
+    ax2.text(0.01, 0.92, "đệm: theo giờ log Serial (lệch ~4 s so với giờ ESP32)", transform=ax2.transAxes, ha="left", va="top", fontsize=8, color=GREY)
     fig.tight_layout(); fig.savefig(os.path.join(OUT, "t5_mat_wifi.png"), dpi=170); plt.close(fig)
     print("t5:", len(rows), "điểm, đệm tối đa", max(by), ", bơm", [(x.strftime('%T'), y.strftime('%T')) for x, y in spans])
 
@@ -106,7 +106,7 @@ if aw:
     med = ok[len(ok) // 2]
     fig, ax = plt.subplots(figsize=(9, 3.4))
     ax.bar([x[0] for x in aw], [x[1] for x in aw], color=[GREY if x[2] else BLUE for x in aw])
-    ax.axhline(med, color=ORANGE, ls="--", lw=1.5); ax.text(len(aw) - 0.5, med + 0.4, f"trung vị {med:.1f} s", ha="right", color=ORANGE, fontsize=9)
+    ax.axhline(med, color=ORANGE, ls="--", lw=1.5); ax.text(1.0, 1.02, f"- - trung vị {med:.1f} s", transform=ax.transAxes, ha="right", va="bottom", color=ORANGE, fontsize=9)
     ax.set_xlabel("lần thức"); ax.set_ylabel("thời gian thức (s)")
     ax.set_title("Deep Sleep: thời gian thức mỗi chu kỳ (ngủ 15 s; xám = không vào được mạng)", loc="left", fontweight="bold")
     ax.grid(axis="y", color="#e5e5e5")
@@ -126,7 +126,11 @@ for i_on, ls in ((30, ":"), (50, "--")):
     be = (q_wake - AWAKE_S * i_on) / (i_on - I_SLEEP)
     ax.axvline(be, color=GREY, ls=ls, lw=1); ax.text(be * 1.05, 95, f"hòa vốn ≈ {be:.0f} s", fontsize=9, color="#444")
 for T, lab in ((15, "15 s (bản thử cũ)"), (60, "60 s (demo mới)"), (300, "5 phút (thật)")):
-    ax.plot(T, avg(T), "o", color=RED); ax.annotate(f"{lab}\n{avg(T):.1f} mA", (T, avg(T)), textcoords="offset points", xytext=(6, 8), fontsize=9, color=RED)
+    ax.plot(T, avg(T), "o", color=RED)
+    if T == 15:   # tránh đè lên đường 50 mA: đặt chữ vào chỗ trống phía trên, kẻ mũi tên chỉ điểm
+        ax.annotate(f"{lab}\n{avg(T):.1f} mA", (T, avg(T)), xytext=(24, 72), fontsize=9, color=RED, arrowprops=dict(arrowstyle="->", color=RED, lw=1))
+    else:
+        ax.annotate(f"{lab}\n{avg(T):.1f} mA", (T, avg(T)), textcoords="offset points", xytext=(6, 8), fontsize=9, color=RED)
 ax.set_xscale("log"); ax.set_ylim(0, 110); ax.set_xlabel("thời gian ngủ mỗi chu kỳ (s, thang log)"); ax.set_ylabel("dòng trung bình của ESP32 (mA)")
 ax.set_title("Ước tính: Deep Sleep chỉ tiết kiệm khi ngủ đủ lâu (chưa đo dòng thật)", loc="left", fontweight="bold")
 ax.grid(color="#e5e5e5"); ax.legend(fontsize=9, frameon=False, loc="upper right")

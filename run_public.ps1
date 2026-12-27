@@ -12,7 +12,12 @@ if (-not (Test-Path $sec)) {
 }
 $s = Get-Content $sec -Raw | ConvertFrom-Json
 $env:ADMIN_PASSWORD = $s.admin_password; $env:JWT_SECRET = $s.jwt_secret
-& (Join-Path $PSScriptRoot "run_demo_local.ps1")                  # backend nền, cổng 8000, nhận mật khẩu ở trên
+$env:PROTECT_READ = "1"                                            # công khai ra Internet: xem dữ liệu cũng phải đăng nhập
+if (Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue) {
+  Write-Host "Cong 8000 da co backend (vd docker compose trong infra): chi mo tunnel."
+} else {
+  & (Join-Path $PSScriptRoot "run_demo_local.ps1")                # backend nền, cổng 8000, nhận mật khẩu ở trên
+}
 
 $cf = (Get-Command cloudflared -ErrorAction SilentlyContinue).Source
 if (-not $cf) { $cf = "${env:ProgramFiles(x86)}\cloudflared\cloudflared.exe" }

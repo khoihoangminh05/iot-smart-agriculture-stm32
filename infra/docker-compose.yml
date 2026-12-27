@@ -1,6 +1,38 @@
-# Broker MQTT cho giai đoạn đầu (chưa TLS). TLS 8883 sẽ bổ sung ở bước sau.
+# Chạy cả hệ thống phía máy chủ bằng một lệnh (trong thư mục infra):
+#   python setup_broker.py        # lần đầu: tạo chứng chỉ TLS, tài khoản MQTT, mật khẩu quản trị
+#   docker compose up -d --build
+# Broker: mqtts://<IP laptop>:8883 (chỉ TLS + tài khoản). Dashboard: http://localhost:8000
 services:
   mosquitto:
     image: eclipse-mosquitto:2
-    ports: ["1883:1883"]
-    volumes: ["./mosquitto.conf:/mosquitto/config/mosquitto.conf:ro"]
+    ports: ["8883:8883"]
+    volumes:
+      - ./mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./acl:/mosquitto/config/acl:ro
+      - ./passwd:/mosquitto/config/passwd:ro
+      - ./certs:/mosquitto/certs:ro
+      - broker-data:/mosquitto/data
+    restart: unless-stopped
+
+  backend:
+    build: { context: .., dockerfile: backend/Dockerfile }
+    ports: ["8000:8000"]
+    env_file: backend.env              # setup_broker.py tạo: mật khẩu MQTT, mật khẩu quản trị (đã băm), khóa JWT
+    environment:
+      MQTT_HOST: mosquitto
+      MQTT_PORT: "8883"
+      MQTT_TLS: "1"
+      MQTT_CA: /certs/ca.crt
+      MQTT_USER: backend
+      TOPIC_ROOT: stm32nhom02/agri
+      DB_PATH: /data/agri.db
+      OFFLINE_AFTER_S: "30"
+    volumes:
+      - ./certs/ca.crt:/certs/ca.crt:ro
+      - backend-data:/data
+    depends_on: [mosquitto]
+    restart: unless-stopped
+
+volumes:
+  broker-data:
+  backend-data:

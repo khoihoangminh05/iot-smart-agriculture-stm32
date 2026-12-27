@@ -1,0 +1,13 @@
+# Backend: đọc dữ liệu mọi thiết bị, chỉ được gửi lệnh
+user backend
+topic read stm32nhom02/agri/+/telemetry
+topic read stm32nhom02/agri/+/event
+topic read stm32nhom02/agri/+/status
+topic write stm32nhom02/agri/+/cmd
+
+# Thiết bị: tên đăng nhập = mã thiết bị (vd esp32-garden), chỉ gửi dữ liệu của mình và chỉ nhận lệnh của mình.
+# Thiết bị không gửi được lệnh cho thiết bị khác, cũng không đọc được dữ liệu của thiết bị khác.
+pattern write stm32nhom02/agri/%u/telemetry
+pattern write stm32nhom02/agri/%u/event
+pattern write stm32nhom02/agri/%u/status
+pattern read stm32nhom02/agri/%u/cmd

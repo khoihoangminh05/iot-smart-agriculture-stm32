@@ -172,7 +172,7 @@ doc.add_heading("1.3. Phạm vi và kết quả đạt được", 2)
 para("Nhóm đã lắp một nút đo – tưới hoàn chỉnh trên phần cứng thật (ESP32, DHT22, cảm biến đất điện dung, BH1750, rơ-le, bơm mini) với một chậu cây, "
      "chạy backend trên laptop, dashboard web và ứng dụng iPhone dạng PWA. Hệ thống đã được thử nghiệm qua 5 kịch bản trên mạch thật "
      "(tưới tự động, điều khiển từ xa, đứt dây cảm biến đất, hỏng DHT22, mất Wi-Fi) và chế độ Deep Sleep cấp nguồn USB. "
-     "Các phần chưa làm được nêu rõ ở mục 7: chưa có pin và hộp chống nước, MQTT chưa mã hóa TLS, tuổi pin mới là ước tính.")
+     "Các phần chưa làm được nêu rõ ở mục 7: chưa có pin và hộp chống nước, broker riêng mới chạy trên laptop, tuổi pin mới là ước tính.")
 
 # ====================== 2. YÊU CẦU ======================
 doc.add_heading("2. Yêu cầu hệ thống", 1)
@@ -198,8 +198,8 @@ doc.add_heading("3. Thiết kế hệ thống", 1)
 doc.add_heading("3.1. Kiến trúc 4 lớp", 2)
 para("Hệ thống chia thành 4 lớp. Dữ liệu đi từ thiết bị lên ứng dụng; lệnh điều khiển đi theo chiều ngược lại qua backend và topic cmd.")
 table([["Lớp", "Thành phần", "Nhiệm vụ", "Giao thức ra"],
-       ["1. Thiết bị", "ESP32 + DHT22, cảm biến đất, BH1750, rơ-le, bơm", "Đọc cảm biến mỗi 2 s, tính ngưỡng, quyết định bơm, gửi số đo", "MQTT/TCP 1883 qua Wi-Fi 2.4 GHz"],
-       ["2. Gateway", "Router Wi-Fi hoặc hotspot 4G; broker MQTT (broker.hivemq.com)", "Đưa ESP32 ra Internet; broker chuyển tin theo topic", "MQTT"],
+       ["1. Thiết bị", "ESP32 + DHT22, cảm biến đất, BH1750, rơ-le, bơm", "Đọc cảm biến mỗi 2 s, tính ngưỡng, quyết định bơm, gửi số đo", "MQTT qua TLS (cổng 8883), Wi-Fi 2.4 GHz"],
+       ["2. Gateway", "Router Wi-Fi hoặc hotspot 4G; broker Mosquitto riêng (Docker, trên laptop)", "Đưa ESP32 ra Internet; broker chuyển tin theo topic", "MQTT"],
        ["3. Server", "Backend FastAPI + SQLite (chạy trên laptop)", "Subscribe broker, lưu CSDL, cấp REST API, kiểm tra JWT, gửi lệnh", "HTTP REST + JWT"],
        ["4. Ứng dụng", "Dashboard web; app iPhone (PWA)", "Hiển thị số đo, biểu đồ, nhật ký, cảnh báo; điều khiển bơm", "HTTPS (Cloudflare Tunnel)"]],
       [2.2, 4.6, 5.8, 3.4], "Các lớp của hệ thống", size=10)
@@ -246,7 +246,7 @@ bullet([("Hẹn giờ cắt bơm độc lập: ", True), ("khi bật bơm, firmw
         "Nếu vòng lặp bị chặn (ví dụ Wi-Fi có nhưng không có Internet, lệnh kết nối MQTT chờ vài giây), bộ hẹn giờ vẫn cắt rơ-le đúng hạn.", False)])
 bullet([("An toàn cảm biến: ", True), ("không đọc được DHT22 quá 30 s, hoặc soil_raw < 300 (đứt dây), thì khóa bơm với luật S_SENSOR_FAULT.", False)])
 bullet([("Mất điều khiển từ xa: ", True), ("đang ở chế độ Thủ công mà mất kết nối quá 60 s thì tự về Tự động, tránh bơm bị bỏ quên.", False)])
-bullet([("Lệnh cũ: ", True), ("backend gắn thời điểm gửi vào lệnh; ESP32 bỏ qua lệnh cũ hơn 60 s (broker có thể giữ lệnh hộ khi thiết bị ngủ hoặc mất mạng).", False)])
+bullet([("Lệnh cũ: ", True), ("backend gắn thời điểm gửi vào lệnh; ESP32 bỏ qua lệnh cũ hơn 60 s (broker có thể giữ lệnh hộ khi thiết bị ngủ hoặc mất mạng). Bản Deep Sleep nới thành thời gian ngủ + 30 s, vì lệnh bấm lúc thiết bị vừa ngủ phải chờ tới lần thức sau.", False)])
 bullet([("Bí mật Wi-Fi: ", True), ("tên và mật khẩu Wi-Fi nằm trong secrets.h, không đưa lên Git.", False)])
 
 doc.add_heading("3.4. Thuật toán ngưỡng tưới động", 2)
@@ -283,7 +283,8 @@ table([["Topic", "Bên gửi", "QoS / cờ", "Nội dung"],
 para("Ví dụ một bản tin telemetry thật lấy từ log Serial của mạch:")
 code('{"ts":1798127135,"device":"esp32-garden","temp":20.6,"hum":70.8,"soil":87.71687,\n "lux":148,"pump":0,"mode":"auto","rule":"R0_IDLE","thr":35}')
 para("Trường ts là thời điểm đo (giờ Unix, ESP32 lấy qua NTP), rule là luật vừa áp dụng, thr là ngưỡng tưới lúc đó. "
-     "Broker là broker công cộng broker.hivemq.com cổng 1883 (không mã hóa), chỉ phù hợp để thử nghiệm.")
+     "Broker là Mosquitto riêng của nhóm chạy bằng Docker, chỉ mở cổng TLS 8883 và bắt buộc tài khoản (chi tiết ở mục 3.8). "
+     "Các thực nghiệm T1–T5 ở mục 5 làm ngày 24/12 khi còn dùng broker công cộng broker.hivemq.com cổng 1883; firmware vẫn giữ chế độ này để dự phòng.")
 
 doc.add_heading("3.6. Backend và cơ sở dữ liệu", 2)
 para("Backend viết bằng Python FastAPI, dùng paho-mqtt để subscribe 3 topic telemetry, event, status và ghi vào SQLite. Ba bảng:")
@@ -291,14 +292,15 @@ bullet([("readings", True), (": device, ts, temp, hum, soil, lux, pump, mode, ru
 bullet([("events", True), (": mỗi lần bơm bật/tắt, kèm chế độ, luật, độ ẩm đất và ngưỡng; kiểm tra trùng trước khi ghi.", False)])
 bullet([("status", True), (": trạng thái online cuối cùng của mỗi thiết bị.", False)])
 table([["API", "Chức năng"],
-       ["POST /api/login", "Đăng nhập, trả JWT (HS256)"],
+       ["POST /api/login", "Đăng nhập, trả JWT (HS256); sai 5 lần trong 60 s thì khóa 60 s (mã 429)"],
        ["GET /api/devices, /api/latest", "Danh sách thiết bị; số đo mới nhất kèm trạng thái online và độ cũ"],
        ["GET /api/readings", "Lịch sử theo khoảng 1 giờ / 24 giờ / 7 ngày / 30 ngày"],
        ["GET /api/events", "Nhật ký bơm kèm luật"],
-       ["GET /api/alerts", "Cảnh báo: đất < 15 %, nhiệt độ > 40 °C, mất tín hiệu"],
+       ["GET /api/alerts", "Cảnh báo: đất < 15 %, nhiệt độ > 40 °C, mất tín hiệu, lỗi cảm biến (S_SENSOR_FAULT)"],
        ["POST /api/cmd (cần JWT)", "Gửi lệnh đổi chế độ, bật/tắt bơm xuống topic cmd"]], [5.6, 10.4], "REST API của backend")
 para("Thiết bị bị coi là mất tín hiệu nếu backend không nhận telemetry trong OFFLINE_AFTER_S giây (demo 30 s), hoặc broker phát Last Will. "
-     "Khi chạy công khai qua Cloudflare Tunnel, mật khẩu quản trị và khóa JWT được sinh ngẫu nhiên, lưu ở file không đưa lên Git.")
+     "Khi chạy công khai qua Cloudflare Tunnel, mật khẩu quản trị và khóa JWT được sinh ngẫu nhiên, lưu ở file không đưa lên Git, "
+     "và các API đọc dữ liệu cũng yêu cầu JWT (PROTECT_READ=1). Mật khẩu chỉ được giữ dưới dạng băm PBKDF2-SHA256.")
 
 doc.add_heading("3.7. Ứng dụng web và iPhone", 2)
 para("Dashboard viết bằng HTML, JavaScript và Chart.js, không cần bước build. Trang gồm 4 thẻ số đo (thanh độ ẩm đất có vạch ngưỡng tưới hiện tại), "
@@ -314,25 +316,38 @@ caption("Hình", "Ứng dụng trên khung màn hình iPhone (390 × 844)")
 
 # ====================== 4. TRIỂN KHAI ======================
 doc.add_heading("3.8. Bảo mật", 2)
-para("Bảng dưới tóm tắt các biện pháp bảo mật theo từng lớp, gồm cả phần đã làm và phần còn hở. "
-     "Đã kiểm tra trên hệ thống đang chạy: gọi /api/cmd không có token hoặc đăng nhập sai mật khẩu đều nhận mã 401, có token thì lệnh đi được.")
-table([["Lớp", "Đã làm", "Chưa làm / rủi ro"],
-       ["Thiết bị", "Tên và mật khẩu Wi-Fi nằm trong secrets.h, không đưa lên Git; bỏ lệnh cũ hơn 60 s; bơm có hẹn giờ cắt độc lập, lỗi cảm biến thì khóa bơm",
-        "Chưa mã hóa flash: ai cầm được board có thể đọc ra mật khẩu Wi-Fi"],
-       ["MQTT", "Gốc topic riêng stm32nhom02/agri",
-        "Broker công cộng, cổng 1883, không TLS, không tài khoản: ai biết topic đều đọc được dữ liệu và gửi được lệnh thẳng tới ESP32, bỏ qua JWT của backend"],
-       ["Backend, API", "Gửi lệnh bắt buộc JWT (HS256, hạn 12 giờ, so chữ ký bằng hmac.compare_digest); mật khẩu quản trị và khóa JWT sinh ngẫu nhiên khi chạy công khai, lưu file không lên Git",
-        "Các API đọc số liệu chưa cần đăng nhập; mật khẩu so sánh dạng rõ, chưa băm; chưa giới hạn số lần đăng nhập sai"],
+para("Ban đầu hệ thống dùng broker công cộng không mã hóa, không tài khoản: JWT chỉ bảo vệ đường app → backend, còn ai biết tên topic vẫn gửi thẳng được lệnh tới ESP32. "
+     "Nhóm đã chuyển sang broker Mosquitto riêng chạy bằng Docker (infra/docker-compose.yml) với các biện pháp trong bảng dưới. "
+     "Chứng chỉ, tài khoản MQTT và file cấu hình cho ESP32 do script infra/setup_broker.py sinh ra và không đưa lên Git.")
+table([["Lớp", "Đã làm", "Còn lại / rủi ro"],
+       ["Thiết bị", "Wi-Fi và tài khoản MQTT nằm trong secrets.h, broker.h, không đưa lên Git; bỏ lệnh cũ hơn 60 s; bơm có hẹn giờ cắt độc lập, lỗi cảm biến thì khóa bơm",
+        "Chưa mã hóa flash: ai cầm được board có thể đọc ra mật khẩu"],
+       ["MQTT", "Mosquitto riêng chỉ mở cổng TLS 8883 (TLS 1.2/1.3); ESP32 kiểm tra chứng chỉ broker bằng CA của nhóm theo tên agri-broker, không dùng setInsecure; "
+        "mỗi thiết bị một tài khoản; ACL: thiết bị chỉ publish telemetry/event/status của chính mình và chỉ subscribe cmd của mình, backend chỉ đọc dữ liệu và gửi lệnh",
+        "Broker chạy trên laptop nên ESP32 phải cùng mạng với laptop; CA tự ký; chế độ dự phòng broker công cộng vẫn không an toàn"],
+       ["Backend, API", "Gửi lệnh bắt buộc JWT (HS256, hạn 12 giờ, so chữ ký bằng hmac.compare_digest); chạy công khai thì API đọc cũng cần JWT; "
+        "mật khẩu băm PBKDF2-SHA256 (200.000 vòng, có salt); sai 5 lần trong 60 s thì khóa đăng nhập 60 s; bí mật sinh ngẫu nhiên",
+        "Chưa thu hồi được token trước khi hết hạn; chỉ có một tài khoản quản trị"],
        ["Truy cập ngoài", "Cloudflare Tunnel: HTTPS, không phải mở cổng router",
-        "Ai có link đều vào được trang đăng nhập"]], [2.6, 7.0, 6.4], "Biện pháp bảo mật theo lớp", size=10)
-para("Lỗ hổng lớn nhất là MQTT công cộng không mã hóa. Hướng sửa: dùng Mosquitto riêng với TLS cổng 8883, tài khoản và ACL theo topic cho từng thiết bị "
-     "(thiết bị chỉ được publish topic của mình và subscribe topic cmd của mình), băm mật khẩu quản trị, và yêu cầu JWT cho cả các API đọc.")
+        "Ai có link đều vào được trang đăng nhập"]], [2.6, 8.0, 5.4], "Biện pháp bảo mật theo lớp", size=10)
+para("Kiểm tra ngày 27/12/2026 trên broker đang chạy (bảng dưới). ESP32 thật nối broker qua TLS bằng tài khoản esp32-garden, gửi dữ liệu và nhận lệnh từ app bình thường.")
+table([["Thử", "Kết quả"],
+       ["Kết nối cổng 1883 không mã hóa", "Broker không mở cổng này"],
+       ["TLS nhưng không có tài khoản / sai mật khẩu", "Bị từ chối (Not authorized)"],
+       ["TLS nhưng không có CA của nhóm", "Client từ chối: chứng chỉ tự ký không tin cậy"],
+       ["Nói MQTT không mã hóa vào cổng 8883", "Không được trả lời"],
+       ["esp32-garden gửi dữ liệu giả cho thiết bị khác", "Broker bỏ, backend không nhận"],
+       ["esp32-garden tự gửi lệnh cmd", "Broker bỏ"],
+       ["Lệnh gửi cho thiết bị khác", "esp32-garden không nhận được, chỉ nhận lệnh của mình"],
+       ["Backend: đăng nhập sai 6 lần liên tiếp", "5 lần đầu 401, lần thứ 6 bị khóa (429), mật khẩu đúng cũng phải chờ"],
+       ["Backend: gọi API đọc không có token (PROTECT_READ=1)", "401"]], [8.0, 8.0], "Kiểm tra bảo mật", size=10)
 
 doc.add_heading("4. Triển khai và vận hành", 1)
 table([["Thành phần", "Lệnh / cách chạy"],
-       ["Firmware", "python firmware/make_real.py [--demo 0] [--sleep 1] → nạp firmware/garden/garden.ino bằng Arduino IDE hoặc arduino-cli"],
-       ["Backend + web (trong máy)", "run_demo_local.ps1 → http://localhost:8000"],
-       ["Backend + tunnel công khai", "run_public.ps1 (in đường dẫn trycloudflare.com và mật khẩu ngẫu nhiên); dừng bằng stop_public.ps1"],
+       ["Firmware", "python firmware/make_real.py [--demo 0] [--sleep 1] [--public] → nạp firmware/garden/garden.ino bằng Arduino IDE hoặc arduino-cli; có broker.h thì nối broker riêng qua TLS"],
+       ["Broker riêng + backend (Docker)", "cd infra; python setup_broker.py (lần đầu); docker compose up -d --build → broker TLS 8883, dashboard http://localhost:8000"],
+       ["Backend + web (trong máy)", "run_demo_local.ps1 → http://localhost:8000 (tự dùng broker riêng nếu đã chạy setup_broker.py, -Public để dùng broker công cộng)"],
+       ["Backend + tunnel công khai", "run_public.ps1 (in đường dẫn trycloudflare.com và mật khẩu ngẫu nhiên; nếu backend Docker đang chạy thì chỉ mở tunnel); dừng bằng stop_public.ps1"],
        ["Log Serial", "firmware/serial_log.ps1 ghi log kèm giờ vào firmware/logs/"],
        ["Kiểm thử thuật toán", "python simulator/test_dynamic_threshold.py; python tests/compare_logic.py"]], [4.4, 11.6], "Cách chạy các thành phần", size=11)
 para(f"Mã nguồn: {REPO_URL}")
@@ -340,7 +355,9 @@ para(f"Mã nguồn: {REPO_URL}")
 # ====================== 5. THỰC NGHIỆM ======================
 doc.add_heading("5. Thực nghiệm trên mạch thật", 1)
 para("Thực nghiệm làm ngày 24/12/2026 với firmware DEMO_MODE 1 (bơm tối đa 2 s, nghỉ 60 s). ESP32 kết nối hotspot 4G của điện thoại, laptop chạy backend, "
-     "dashboard mở trên laptop và iPhone. Số liệu lấy từ log Serial (có giờ của máy tính) và CSDL backend (giờ ESP32 lấy qua NTP; hai đồng hồ lệch khoảng 4 s).")
+     "dashboard mở trên laptop và iPhone. Số liệu lấy từ log Serial (có giờ của máy tính) và CSDL backend (giờ ESP32 lấy qua NTP; hai đồng hồ lệch khoảng 4 s). "
+     "Video demo 2 phút 45 giây quay ngày 27/12/2026 trên broker riêng TLS (điều khiển từ điện thoại, lỗi cảm biến, tưới tự động, tắt/bật hotspot) "
+     "nằm ở docs/video/demo_mach_that.mp4.")
 table([["#", "Bài thử", "Cách làm", "Kết quả mong đợi"],
        ["T1", "Tưới tự động", "Rút cảm biến đất khỏi chậu, lau khô", "Bơm 2 s, nghỉ 60 s, lặp lại; cắm lại thì dừng"],
        ["T2", "Điều khiển từ xa", "Trên iPhone: Thủ công → Bật/Tắt bơm", "Rơ-le đổi trong ≤ 5 s, app xác nhận"],
@@ -363,7 +380,7 @@ para("Từ app trên iPhone (qua 4G và Cloudflare Tunnel), chuyển Thủ công
 doc.add_heading("5.3. T3 – Đứt dây cảm biến đất", 2)
 para("Rút dây AOUT lúc 22:31:44: soil_raw về 0 và firmware báo S_SENSOR_FAULT ngay ở lần đọc đầu tiên (≤ 6 s). Ở chế độ Tự động bơm không chạy. "
      "Cắm lại lúc 22:32:52 thì về R0_IDLE. Một điểm cần lưu ý: khi đứt dây, dashboard hiện độ ẩm đất 100 % (raw 0 nhỏ hơn mốc ướt 816 nên bị kẹp ở 100 %), "
-     "dù bơm vẫn bị khóa đúng. Nên hiển thị \"lỗi cảm biến\" thay cho con số trong trường hợp này.")
+     "dù bơm vẫn bị khóa đúng. Sau thực nghiệm, nhóm đã sửa dashboard: khi luật là S_SENSOR_FAULT và độ ẩm bị kẹp ở 100 % thì hiện \"Lỗi\" thay cho con số.")
 
 doc.add_heading("5.4. T4 – Hỏng DHT22", 2)
 para("Rút dây DHT22 lúc 22:35:46, firmware báo lỗi đọc mỗi chu kỳ và giữ giá trị cuối (21,1 °C, 71 %). Đúng 30 s sau (22:36:16) chuyển S_SENSOR_FAULT. "
@@ -387,7 +404,8 @@ table([["#", "Bài thử", "Kết quả đo", "Đánh giá"],
        ["T2", "Điều khiển từ xa", "6/6 lệnh tới; xác nhận ≈ 0,3 s; tự tắt sau 2 s", "Đạt"],
        ["T3", "Đứt dây cảm biến đất", "Phát hiện ở lần đọc đầu (≤ 6 s), bơm bị khóa", "Đạt"],
        ["T4", "Hỏng DHT22", "Khóa sau đúng 30 s; tự hết lỗi khi cắm lại", "Đạt"],
-       ["T5", "Mất Wi-Fi 3,5 phút", "Bơm vẫn chạy 2 lần; gửi bù 37 bản ghi, không mất", "Đạt (sau khi sửa)"]], [1.0, 3.6, 8.4, 3.0], "Kết quả thực nghiệm")
+       ["T5", "Mất Wi-Fi 3,5 phút", "Bơm vẫn chạy 2 lần; gửi bù 37 bản ghi, không mất", "Đạt (sau khi sửa)"],
+       ["TLS", "Broker riêng TLS + ACL (27/12)", "ESP32 nối TLS, lệnh tới ngay; các kiểu truy cập trái phép ở mục 3.8 đều bị chặn", "Đạt"]], [1.0, 3.6, 8.4, 3.0], "Kết quả thực nghiệm")
 
 doc.add_heading("5.7. Lỗi phát hiện nhờ chạy trên mạch thật", 2)
 bullet([("Mất bản ghi khi vừa rớt Wi-Fi", True), (" (T5 lần 1): sửa bằng gửi lại 3 bản ghi gần nhất và chống trùng ở backend.", False)])
@@ -412,6 +430,9 @@ doc.add_heading("6.2. Kết quả trên mạch (cấp nguồn USB)", 2)
 para("Đo với thời gian ngủ 15 s, trong 29 chu kỳ liên tiếp, thời gian thức có trung vị 4,9 s, trung bình 6,5 s, nhỏ nhất 3,4 s, lớn nhất 14,4 s; "
      "28 chu kỳ gửi được dữ liệu, 1 chu kỳ không vào được mạng và giữ bản ghi trong đệm để gửi ở chu kỳ sau. Thời gian thức dao động chủ yếu do thời gian vào Wi-Fi. "
      "Lệnh gửi lúc thiết bị đang ngủ được nhận ở lần thức kế tiếp (khoảng 7 s sau khi gửi). Mất mạng trong lúc ngủ: bộ đệm giữ qua nhiều chu kỳ và gửi bù khi có mạng.")
+para("Ngày 27/12/2026 chạy lại bản Deep Sleep với broker riêng qua TLS (ngủ 60 s, hotspot 4G): mỗi lần thức chỉ 2,5–3,2 s dù phải bắt tay TLS, "
+     "lệnh gửi lúc thiết bị ngủ vẫn tới ở lần thức sau. Lần thử này phát hiện lệnh bấm ngay sau khi thiết bị vừa ngủ tới nơi đã gần 60 s tuổi và có thể bị bỏ "
+     "(nhất là khi đồng hồ laptop lệch); nhóm đã nới ngưỡng bỏ lệnh của bản Deep Sleep thành thời gian ngủ + 30 s và thử lại: lệnh 71 s tuổi được thực hiện.")
 figure(f("deep_sleep_thuc.png"), "Thời gian thức mỗi chu kỳ Deep Sleep (ngủ 15 s)")
 doc.add_heading("6.3. Deep Sleep có thật sự tiết kiệm điện?", 2)
 para("Thức dậy không miễn phí: mỗi lần thức ESP32 phải khởi động lại, nối lại Wi-Fi (quét kênh, xác thực, DHCP), mở kết nối MQTT rồi mới gửi được, "
@@ -446,20 +467,20 @@ table([["Yêu cầu", "Kết quả", "Ghi chú"],
        ["FR6 Cảnh báo", "Đạt", "Đất khô, nhiệt độ cao, mất tín hiệu; lỗi cảm biến qua luật S_SENSOR_FAULT"],
        ["NFR1 Chu kỳ 5 phút", "Có cấu hình", "Thực nghiệm dùng 6 s; chưa chạy dài với DEMO_MODE 0"],
        ["NFR2 Lệnh ≤ 5 s", "Đạt", "≈ 0,3 s"],
-       ["NFR3 Đệm ≥ 60 phút", "Đạt một phần", "Dung lượng đủ (80 bản ghi); mới thử mất mạng 3,5 phút; đệm trong RAM/RTC, mất khi mất điện"],
+       ["NFR3 Đệm ≥ 60 phút", "Một phần", "Dung lượng đủ (80 bản ghi); mới thử mất mạng 3,5 phút; đệm trong RAM/RTC, mất khi mất điện"],
        ["NFR4 Pin ≥ 6 tháng", "Một phần", "Deep Sleep chạy trên mạch; ước tính 2,8 tháng với chu kỳ 5 phút; chưa có pin để đo"],
        ["NFR5 IP65, 50 °C", "Chưa làm", "Chạy trong nhà"],
-       ["NFR6 Bảo mật", "Một phần", "JWT, mật khẩu ngẫu nhiên khi công khai, bí mật không lên Git; MQTT chưa TLS"]], [5.0, 2.8, 8.2], "Đánh giá theo yêu cầu", size=11)
+       ["NFR6 Bảo mật", "Đạt", "MQTT qua TLS 8883 + tài khoản + ACL; JWT; mật khẩu băm, khóa khi sai nhiều; bí mật không lên Git. Broker mới chạy trên laptop"]], [5.0, 2.8, 8.2], "Đánh giá theo yêu cầu", size=11)
 para("Hạn chế khác: mới thử với một chậu cây trong thời gian ngắn, chưa đo được lượng nước tiết kiệm so với tưới theo giờ; "
-     "hiệu chuẩn cảm biến đất làm trong không khí và nước; mật khẩu tài khoản quản trị so sánh dạng rõ (chưa băm); broker công cộng ai biết topic cũng đọc được.")
+     "hiệu chuẩn cảm biến đất làm trong không khí và nước; broker riêng chạy trên laptop nên ESP32 phải cùng mạng với laptop, và dùng CA tự ký.")
 
 # ====================== 8. KẾT LUẬN ======================
 doc.add_heading("8. Kết luận và hướng phát triển", 1)
 para("Nhóm đã xây dựng một hệ thống tưới cây IoT đủ 4 lớp và chạy được trên phần cứng thật. Điểm chính của đề tài là ngưỡng tưới thay đổi theo thời tiết "
      "và việc ra quyết định ngay trên ESP32: thực nghiệm cho thấy bơm vẫn tưới đúng luật khi mất mạng hơn 3 phút và dữ liệu được gửi bù đầy đủ. "
      "Chạy trên mạch thật cũng giúp tìm ra ba lỗi không thấy được trên mô phỏng (mất bản ghi khi rớt mạng, bơm chạy quá giờ khi mạng treo, lệnh dồn), và nhóm đã sửa cả ba.")
-para("Hướng phát triển:", bold=True)
-bullet("Dùng broker riêng (Mosquitto) với TLS cổng 8883 và tài khoản riêng cho từng thiết bị; băm mật khẩu quản trị.")
+para("Hướng phát triển:", bold=True).paragraph_format.keep_with_next = True
+bullet("Đưa broker lên máy chủ có tên miền và chứng chỉ thật (thay CA tự ký), để ESP32 không phải cùng mạng với laptop.")
 bullet("Lưu bộ đệm vào flash để không mất khi mất điện; chạy dài ngày với thông số thật (5 phút).")
 bullet("Tách nút cảm biến chạy pin (Deep Sleep) và nút bơm cắm điện; đo dòng tiêu thụ thực tế.")
 bullet("Hiệu chuẩn cảm biến đất trong đất thật, chỉnh hệ số ngưỡng theo loại cây; thêm dự báo thời tiết để hoãn tưới khi sắp mưa.")
