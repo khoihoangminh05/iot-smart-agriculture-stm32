@@ -4,24 +4,30 @@ Sinh tự động từ docs/slide_notes.py (cũng nằm trong phần Notes của
 
 ## Slide 1: Bìa
 
+NGƯỜI NÓI: Toàn
 NÓI:
-- Chào thầy và các bạn. Nhóm STM32 trình bày đề tài hệ thống tưới cây thông minh: ngưỡng tưới thay đổi theo thời tiết và ESP32 tự quyết định tại chỗ.
+Em chào thầy và các bạn. Nhóm STM32 trình bày đề tài hệ thống tưới cây thông minh với ngưỡng tưới động và tự động hóa tại biên.
+Hai điểm chính: mức độ ẩm để bắt đầu tưới thay đổi theo thời tiết, và ESP32 tự quyết định bơm ngay tại vườn nên mất mạng vẫn tưới. Hệ thống đã chạy trên mạch thật.
 
 MẸO THUYẾT TRÌNH:
-- Mỗi slide khoảng 30–60 giây, đọc ý chính, không đọc hết chữ trên slide.
+- Mỗi slide khoảng 40–60 giây. Đọc theo ý, không đọc nguyên chữ trên slide.
+- Chia người nói (mỗi người một đoạn liền): Toàn slide 1–6, Tú 7–12, Dương 13–15, Khôi 16–26 (Khôi mở video demo).
 - Slide cần nhấn mạnh: Bài toán, Kiến trúc, Thuật toán (1)(2), Bảo mật, Video demo, T5, Vấn đề phát hiện khi chạy thật.
-- Bị hỏi điều chưa làm thì nói thẳng "chưa làm / mới ước tính", đừng đoán.
+- Bị hỏi điều chưa làm thì nói thẳng "phần này nhóm chưa làm / mới ước tính", đừng đoán.
 
 ## Slide 2: Nội dung
 
+NGƯỜI NÓI: Toàn
 NÓI:
-- Trình bày theo thứ tự: bài toán và yêu cầu, thiết kế (kiến trúc, phần cứng, firmware, thuật toán, MQTT, app), bảo mật, thực nghiệm trên mạch thật kèm video, Deep Sleep, cuối cùng là đánh giá và hạn chế.
+Bài trình bày gồm: bài toán và yêu cầu; thiết kế từ kiến trúc, phần cứng, firmware, thuật toán tới MQTT, backend, ứng dụng; bảo mật; thực nghiệm trên mạch thật kèm video; Deep Sleep; cuối cùng là đánh giá và hạn chế.
 
 ## Slide 3: Bài toán
 
+NGƯỜI NÓI: Toàn
 NÓI:
-- Tưới theo giờ hay theo một ngưỡng cố định thì trời nóng bị thiếu nước, trời mát lại thừa.
-- Nhóm làm 2 điểm: ngưỡng tưới thay đổi theo nhiệt độ và độ ẩm không khí, và ESP32 tự quyết định ngay tại vườn nên mất mạng vẫn tưới.
+Nhóm hướng tới hộ trồng rau và vườn nhà. Tưới hẹn giờ hay theo ngưỡng cố định thì hôm nóng bị thiếu nước, hôm mát lại thừa. Thêm nữa, phải có người theo dõi, và nông thôn hay mất mạng.
+Hướng giải quyết: ngưỡng tưới thay đổi theo nhiệt độ, độ ẩm không khí; ESP32 tự quyết định tại chỗ; người dùng vẫn theo dõi, điều khiển qua web và điện thoại.
+Chuyển: Từ đó nhóm đặt ra các yêu cầu.
 
 HỎI–ĐÁP:
 - Khác gì hệ thống tưới hẹn giờ? → Hẹn giờ không biết đất đang ướt hay khô. Hệ thống này đo độ ẩm đất, và ngưỡng còn thay đổi theo thời tiết.
@@ -29,8 +35,10 @@ HỎI–ĐÁP:
 
 ## Slide 4: Yêu cầu chức năng và kết quả
 
+NGƯỜI NÓI: Toàn
 NÓI:
-- 6 yêu cầu chức năng đều đạt, cột cuối là bằng chứng: bài thử nào, hoặc test nào.
+Có 6 yêu cầu chức năng, đều đạt, cột cuối là bằng chứng.
+Giám sát 4 thông số; ngưỡng tưới động, bản chạy trên ESP32 đã được đối chiếu với bản Python trên 30.000 ca; tự động tại biên, kiểm chứng ở T1 và T5; điều khiển từ xa ở T2; lưu lịch sử kèm luật kích hoạt; và cảnh báo, kiểm chứng ở T3, T4.
 
 HỎI–ĐÁP:
 - FR2 "30.000 ca C++ = Python" là gì? → Thuật toán được viết 2 lần: bản Python để mô phỏng và kiểm thử, bản C++ chạy trên ESP32. Script tests/compare_logic.py sinh 30.000 bộ đầu vào ngẫu nhiên (độ ẩm đất, nhiệt độ, độ ẩm không khí, ánh sáng, bơm đang bật hay tắt, đã chạy bao lâu, đã nghỉ bao lâu), chạy cả hai bản rồi so quyết định bơm, tên luật và ngưỡng. Kết quả 0 ca khác nhau, tức là chép sang C++ không bị sai.
@@ -39,8 +47,12 @@ HỎI–ĐÁP:
 
 ## Slide 5: Yêu cầu phi chức năng và kết quả
 
+NGƯỜI NÓI: Toàn
 NÓI:
-- NFR2 và NFR6 đạt. NFR1 có cấu hình 5 phút nhưng demo dùng 6 s để quan sát được. NFR3, NFR4 đạt một phần, NFR5 chưa làm.
+Với phi chức năng, nhóm xin nói thẳng.
+Độ trễ lệnh đo được 0,3 giây, đạt. Bảo mật đạt nhờ MQTT qua TLS và JWT.
+Chu kỳ 5 phút đã có cấu hình, demo dùng 6 giây để dễ quan sát. Bộ đệm đủ dung lượng nhưng mới thử mất mạng 3,5 phút. Pin mới ước tính khoảng 2,8 tháng. Chạy ngoài trời thì chưa làm.
+Chuyển: Tiếp theo là phần thiết kế.
 
 HỎI–ĐÁP:
 - Sao demo không dùng 5 phút? → 5 phút mới có một điểm dữ liệu thì không xem được gì trong buổi demo. Chỉ cần đổi DEMO_MODE 0 khi biên dịch là về thông số thật.
@@ -49,9 +61,11 @@ HỎI–ĐÁP:
 
 ## Slide 6: Kiến trúc hệ thống 4 lớp
 
+NGƯỜI NÓI: Toàn
 NÓI:
-- 4 lớp: thiết bị (ESP32, cảm biến, bơm), gateway (Wi-Fi/4G và broker Mosquitto), server (FastAPI + SQLite), ứng dụng (web và iPhone).
-- Dữ liệu đi từ trái sang phải qua MQTT. Lệnh đi ngược lại: app → backend → topic cmd → ESP32.
+Hệ thống có 4 lớp. Thiết bị: ESP32 đọc cảm biến 2 giây một lần và tự quyết định bơm. Gateway: Wi-Fi hoặc 4G cùng broker Mosquitto, kết nối mã hóa TLS. Server: FastAPI lưu SQLite và mở API. Ứng dụng: web và điện thoại.
+Lệnh đi ngược lại từ app qua backend, broker xuống ESP32. Vì quyết định nằm ở lớp thiết bị, các lớp sau có hỏng thì cây vẫn được tưới.
+Chuyển: Phần tiếp theo là chi tiết lớp thiết bị, em xin mời bạn Tú trình bày.
 
 HỎI–ĐÁP:
 - Sao dùng MQTT mà không dùng HTTP? → MQTT nhẹ, ESP32 giữ một kết nối nên lệnh được đẩy xuống ngay (HTTP thì ESP32 phải hỏi liên tục). MQTT còn có Last Will để báo thiết bị chết, retained để giữ trạng thái cuối, và phiên bền để giữ lệnh khi thiết bị ngủ.
@@ -60,8 +74,11 @@ HỎI–ĐÁP:
 
 ## Slide 7: Phần cứng: sơ đồ đấu dây
 
+NGƯỜI NÓI: Tú
 NÓI:
-- ESP32 đọc DHT22 ở chân 15, cảm biến đất ở chân 34, BH1750 qua I2C, điều khiển rơ-le ở chân 32. Bơm dùng nguồn sạc riêng.
+Em là Tú, em xin trình bày tiếp phần thiết bị.
+ESP32 nối DHT22 ở chân 15, cảm biến đất điện dung ở chân ADC 34, BH1750 qua I2C, rơ-le ở chân 32.
+Nhóm thêm điện trở 100k để phát hiện đứt dây cảm biến đất, và điốt cùng tụ ở bơm để chống nhiễu. Bơm dùng nguồn riêng để không làm ESP32 bị reset.
 
 HỎI–ĐÁP:
 - Sao cảm biến đất ở GPIO34? → GPIO34 thuộc ADC1. ADC2 của ESP32 không dùng được khi bật Wi-Fi, nên cảm biến analog phải dùng ADC1.
@@ -71,8 +88,9 @@ HỎI–ĐÁP:
 
 ## Slide 8: Linh kiện và chi phí (1 nút, mạch thử)
 
+NGƯỜI NÓI: Tú
 NÓI:
-- Một nút khoảng 350–510 nghìn đồng. Chưa tính pin 18650 và hộp chống nước (thêm khoảng 160–250 nghìn).
+Một nút mạch thử khoảng 350 đến 510 nghìn đồng, chưa tính pin và hộp chống nước, thêm khoảng 160 đến 250 nghìn. Mức này phù hợp với một hộ gia đình.
 
 HỎI–ĐÁP:
 - Sao chọn cảm biến đất điện dung mà không dùng loại 2 que (điện trở)? → Loại điện trở cho dòng điện chạy qua đất nên que bị ăn mòn sau vài tuần. Loại điện dung có lớp phủ, không tiếp xúc điện với đất nên bền hơn.
@@ -82,9 +100,10 @@ HỎI–ĐÁP:
 
 ## Slide 9: Mạch thật
 
+NGƯỜI NÓI: Tú
 NÓI:
-- Đây là mạch thật nhóm đã lắp. Ống nước đặt phía đối diện cảm biến, để lúc tưới không xịt thẳng vào cảm biến.
-- Cảm biến đất được hiệu chuẩn: để khô ngoài không khí đọc 2257, nhúng nước đọc 816, dưới 300 là đứt dây.
+Đây là mạch thật. Đầu ống nước đặt đối diện cảm biến để nước không xịt thẳng vào cảm biến, ESP32 và rơ-le để xa nước.
+Cảm biến đất được hiệu chuẩn: khô đọc 2257, nhúng nước đọc 816, dưới 300 coi là đứt dây.
 
 HỎI–ĐÁP:
 - Sao đặt ống đối diện cảm biến? → Nếu xịt thẳng, cảm biến báo ướt ngay trong khi phần lớn chậu còn khô, bơm sẽ tắt quá sớm.
@@ -92,9 +111,12 @@ HỎI–ĐÁP:
 
 ## Slide 10: Firmware ESP32
 
+NGƯỜI NÓI: Tú
 NÓI:
-- Firmware tách 2 phần: phần điều khiển chạy vòng 2 giây, không phụ thuộc mạng; phần mạng lo gửi MQTT và nhận lệnh.
-- Mất mạng thì số đo vào bộ đệm vòng 80 bản ghi, có mạng thì gửi bù kèm thời điểm đo.
+Nguyên tắc của firmware: điều khiển bơm không phụ thuộc mạng.
+Vòng 2 giây đọc cảm biến, tính ngưỡng, xét luật, điều khiển rơ-le; thêm hẹn giờ phần cứng để cắt bơm đúng hạn kể cả khi mạng treo.
+Phần mạng gửi số đo, sự kiện bơm, trạng thái qua MQTT TLS và nhận lệnh. Mất mạng thì dữ liệu vào bộ đệm 80 bản ghi, có mạng gửi bù.
+Lỗi cảm biến thì khóa bơm; Thủ công mà mất kết nối 60 giây thì tự về Tự động.
 
 HỎI–ĐÁP:
 - "Hẹn giờ riêng cắt bơm" là gì? → Dùng esp_timer (hẹn giờ phần cứng). Hết thời gian chạy tối đa thì rơ-le bị cắt đúng hạn, kể cả khi vòng lặp chính đang bị kẹt chờ mạng. Lỗi này nhóm gặp thật (slide Vấn đề phát hiện).
@@ -104,9 +126,10 @@ HỎI–ĐÁP:
 
 ## Slide 11: Thuật toán (1): ngưỡng tưới động
 
+NGƯỜI NÓI: Tú
 NÓI:
-- Ngưỡng là mức độ ẩm đất mà dưới đó thì tưới. Gốc 35%, nóng hoặc khô thì tăng ngưỡng (tưới sớm hơn), mát hoặc ẩm thì giảm.
-- Ví dụ 36 °C, độ ẩm 40%: ngưỡng lên 41,3%.
+Ngưỡng là mức độ ẩm đất mà dưới đó thì tưới. Gốc 35%, trời nóng hoặc khô thì tăng để tưới sớm hơn, trời mát hoặc ẩm thì giảm, và luôn giới hạn trong 25 đến 60%.
+Ví dụ 36 độ, độ ẩm 40% thì ngưỡng lên 41,3%. Hệ số do nhóm chọn, chưa chỉnh theo loại cây.
 
 HỎI–ĐÁP:
 - Công thức lấy ở đâu? → Nhóm tự đặt dựa trên nguyên lý: trời nóng và khô thì cây thoát nước và đất bốc hơi nhanh hơn, nên phải tưới sớm hơn. Đây là công thức đơn giản hóa, không phải mô hình bốc thoát hơi chuẩn (như FAO Penman–Monteith). Hệ số chưa chỉnh theo loại cây, đó là hạn chế.
@@ -115,9 +138,12 @@ HỎI–ĐÁP:
 
 ## Slide 12: Thuật toán (2): luật quyết định bơm
 
+NGƯỜI NÓI: Tú
 NÓI:
-- Các luật xét từ trên xuống, gặp luật nào khớp thì dừng: an toàn trước (lỗi cảm biến, chạy quá giờ), rồi cực khô, rồi mới tới ngưỡng động.
-- Mỗi lần bật/tắt đều ghi tên luật vào nhật ký, nên biết vì sao bơm chạy.
+Các luật xét từ trên xuống, gặp luật nào khớp thì dừng.
+Trước hết là an toàn: lỗi cảm biến hoặc chạy quá giờ thì tắt. Đất dưới 15% thì bật ngay. Đất dưới ngưỡng thì bật, trừ khi vừa tưới xong cần chờ nước thấm, hoặc đang nắng gắt.
+Bơm chỉ tắt khi đất vượt ngưỡng 5%, để rơ-le không bật tắt liên tục. Mỗi lần bơm đều ghi tên luật vào nhật ký.
+Chuyển: Phần tiếp theo là cách dữ liệu đi từ ESP32 lên server và ứng dụng, em xin mời bạn Dương.
 
 HỎI–ĐÁP:
 - Vùng trễ 5% để làm gì? → Bật khi đất dưới ngưỡng, nhưng chỉ tắt khi đất vượt ngưỡng + 5%. Nếu bật/tắt cùng một mốc thì số đo dao động ±1–2% quanh mốc sẽ làm rơ-le bật tắt liên tục, hại bơm và rơ-le.
@@ -128,9 +154,12 @@ HỎI–ĐÁP:
 
 ## Slide 13: MQTT và backend
 
+NGƯỜI NÓI: Dương
 NÓI:
-- 4 topic: telemetry (số đo), event (bật/tắt bơm), status (online/offline), cmd (lệnh).
-- Backend nghe broker, lưu SQLite và mở REST API cho app.
+Em là Dương, em xin trình bày phần truyền thông, backend, ứng dụng và bảo mật.
+ESP32 dùng 4 topic: telemetry là số đo, event là sự kiện bơm, status là trạng thái online có Last Will để broker tự báo khi thiết bị mất kết nối, và cmd là lệnh từ backend.
+Số đo dùng QoS 0 vì đã có bộ đệm và gửi bù; lệnh dùng QoS 1 để chắc chắn tới nơi, kèm thời điểm gửi để ESP32 bỏ lệnh quá cũ.
+Backend FastAPI lưu SQLite và mở API; gửi lệnh bắt buộc đăng nhập JWT.
 
 HỎI–ĐÁP (QoS):
 - Sao telemetry và event để QoS 0? → (1) Thư viện PubSubClient trên ESP32 chỉ gửi được QoS 0. (2) Số đo gửi vài giây một lần, mất một bản thì bản sau thay thế. (3) Độ tin cậy được làm ở tầng ứng dụng: gửi lỗi thì giữ trong bộ đệm, nối lại thì gửi lại 3 bản cuối, backend bỏ bản trùng. Như vậy dữ liệu không mất mà không tốn thêm gói xác nhận cho mỗi bản tin.
@@ -141,22 +170,29 @@ HỎI–ĐÁP (QoS):
 - Sao SQLite? → Một vài thiết bị, dữ liệu nhỏ, không cần chạy server CSDL riêng. Khóa duy nhất (thiết bị, ts) giúp bỏ bản trùng. Nhiều thiết bị thì chuyển sang PostgreSQL/TimescaleDB.
 - Sao FastAPI? → Python nhóm quen, viết API nhanh, có sẵn tài liệu API tự sinh.
 
-## Slide 14: Ứng dụng: web và iPhone
+## Slide 14: Ứng dụng: web và điện thoại
 
+NGƯỜI NÓI: Dương
 NÓI:
-- Dashboard có 4 thẻ số đo, thanh độ ẩm đất kèm vạch ngưỡng hiện tại, khối điều khiển bơm, biểu đồ và nhật ký kèm luật.
-- App iPhone chính là trang web đó, cài lên màn hình chính.
+Dashboard có 4 thẻ số đo, thanh độ ẩm đất kèm vạch ngưỡng, khối điều khiển bơm có giải thích luật, biểu đồ và nhật ký.
+Gửi lệnh xong, app chờ thiết bị xác nhận mới báo thành công. App điện thoại chính là trang web này cài lên màn hình chính, truy cập qua Cloudflare Tunnel.
+Chuyển: Vì điều khiển được thiết bị thật từ xa, bảo mật rất quan trọng.
 
 HỎI–ĐÁP:
-- Sao không viết app iOS thật? → Build app iOS phải có máy Mac và Xcode, nhóm không có. Web app (PWA) dùng chung một mã cho máy tính và điện thoại, cài lên màn hình chính như app.
+- Sao không viết app điện thoại riêng? → App riêng phải viết cho từng hệ điều hành (Android, iOS), riêng iOS còn cần máy Mac để build. Web app (PWA) dùng chung một mã cho máy tính và điện thoại, cài lên màn hình chính như app.
 - Cloudflare Tunnel để làm gì? → Laptop nằm sau NAT (4G còn là NAT của nhà mạng) nên không mở cổng được. Tunnel tạo đường HTTPS từ Internet vào laptop mà không cần mở cổng router.
 - App biết lệnh đã tới bằng cách nào? → App không tin vào việc gửi lệnh thành công. Nó chờ dữ liệu mới từ thiết bị báo đúng trạng thái rồi mới hiện "Thiết bị đã xác nhận sau X giây".
 
 ## Slide 15: Bảo mật hệ thống
 
+NGƯỜI NÓI: Dương
 NÓI:
-- Lúc đầu nhóm dùng broker công cộng không mã hóa: ai biết tên topic là gửi thẳng lệnh tới ESP32, bỏ qua cả đăng nhập của app.
-- Nay dùng Mosquitto riêng: chỉ mở TLS, mỗi thiết bị một tài khoản, có phân quyền theo topic (ACL). Dòng đỏ là các kiểu tấn công nhóm đã thử và đều bị chặn.
+Bản đầu nhóm dùng broker công cộng không mã hóa: ai biết tên topic là gửi được lệnh bật bơm, bỏ qua cả đăng nhập của app. Vì vậy nhóm làm lại bảo mật theo từng lớp.
+Thiết bị: mật khẩu không đưa lên GitHub, bỏ lệnh quá cũ, bơm luôn có hẹn giờ cắt.
+MQTT: broker riêng chỉ mở TLS; ESP32 kiểm tra chứng chỉ broker; mỗi thiết bị một tài khoản, và phân quyền để thiết bị chỉ gửi dữ liệu và nhận lệnh của chính nó.
+Backend: lệnh cần JWT, mật khẩu được băm, sai 5 lần thì khóa đăng nhập.
+Nhóm đã thử tấn công thật: không tài khoản, sai mật khẩu, không có chứng chỉ, giả thiết bị khác đều bị chặn. Phần còn hở là chưa mã hóa flash, và broker đang chạy trên laptop.
+Chuyển: Phần thiết kế đến đây là hết, em xin mời bạn Khôi trình bày phần thực nghiệm và demo.
 
 HỎI–ĐÁP:
 - TLS bảo vệ gì? → Mã hóa đường truyền (không nghe lén được) và xác thực broker: ESP32 kiểm tra chứng chỉ broker bằng CA của nhóm nạp sẵn, nên không bị broker giả lừa.
@@ -168,17 +204,21 @@ HỎI–ĐÁP:
 
 ## Slide 16: Kịch bản thực nghiệm trên mạch thật
 
+NGƯỜI NÓI: Khôi
 NÓI:
-- 5 bài thử trên mạch thật ngày 24/12, mỗi bài nhắm một yêu cầu: T1 tưới tự động, T2 điều khiển từ xa, T3 và T4 lỗi cảm biến, T5 mất mạng.
-- Số liệu lấy từ log Serial và CSDL, không phải mô phỏng.
+Em là Khôi, em xin trình bày phần thực nghiệm, demo và phần kết.
+Nhóm chạy 5 bài thử trên mạch thật: tưới tự động, điều khiển từ xa, đứt dây cảm biến đất, hỏng DHT22, và mất Wi-Fi. Số liệu lấy từ log của ESP32 và cơ sở dữ liệu.
+Chuyển: Mời thầy xem video demo.
 
 HỎI–ĐÁP:
 - Sao làm trên broker công cộng? → Ngày 24/12 chưa chuyển sang broker riêng. Sau khi chuyển (27/12) nhóm đã thử lại kết nối, gửi dữ liệu, lệnh và Deep Sleep, nhưng chưa chạy lại đủ T1–T5.
 
 ## Slide 17: Video demo trên mạch thật
 
+NGƯỜI NÓI: Khôi
 NÓI:
-- (Mở file docs/video/demo_mach_that.mp4.) Nói theo bảng mốc thời gian: bật bơm từ điện thoại, rút dây cảm biến thì app báo Lỗi, tắt hotspot và rút cảm biến thì bơm tự bật, rồi xem biểu đồ và nhật ký.
+(Mở file docs/video/demo_mach_that.mp4.)
+Trong video: bật bơm từ điện thoại; rút dây cảm biến thì app báo Lỗi và khóa bơm; tắt hotspot, rút cảm biến cho khô thì bơm tự bật; bật lại mạng thì dữ liệu về app; cuối cùng là biểu đồ và nhật ký.
 
 HỎI–ĐÁP:
 - Đoạn 0:49 app hiện 100% chứ không phải Lỗi? → Lúc đó đang ở chế độ Thủ công. Thủ công bỏ qua khóa lỗi cảm biến (người điều khiển tự chịu trách nhiệm). Bấm Tự động là chuyển sang S_SENSOR_FAULT và hiện Lỗi.
@@ -186,17 +226,19 @@ HỎI–ĐÁP:
 
 ## Slide 18: T1 – Tưới tự động
 
+NGƯỜI NÓI: Khôi
 NÓI:
-- Rút cảm biến ra cho đất về gần 0%: R1 bật bơm, đúng 2 giây thì R4 tắt, nghỉ đủ 60 giây (R5) mới bơm lần 2. Cắm lại vào đất ẩm thì về R0, không bơm nữa.
+Rút cảm biến ra, đất tụt dưới 15%: bơm bật, đúng 2 giây thì tắt, nghỉ đủ 60 giây mới bơm lần hai. Cắm lại vào đất ẩm thì ngừng tưới. Các luật chạy đúng thứ tự và đúng thời gian.
 
 HỎI–ĐÁP:
 - Sao chỉ bơm 2 giây? → Chậu nhỏ, bơm khoảng 20–30 ml/s, 2 giây là khoảng 50 ml. Thông số thật là tối đa 10 phút.
 
 ## Slide 19: T5 – Mất Wi-Fi
 
+NGƯỜI NÓI: Khôi
 NÓI:
-- Tắt hotspot 3 phút 32 giây: bơm vẫn tự bật 2 lần đúng luật, bộ đệm tăng tới 37 bản ghi.
-- Có mạng lại thì gửi bù hết: CSDL có 48 bản ghi liên tục, không hụt khoảng nào quá 8 giây, nhật ký đủ 4 dòng bật/tắt.
+Đây là bài thử quan trọng nhất. Nhóm tắt mạng 3 phút 32 giây: bơm vẫn tự bật 2 lần đúng luật, bộ đệm tăng tới 37 bản ghi.
+Có mạng lại, dữ liệu được gửi bù đủ, cơ sở dữ liệu liên tục không bị hụt, nhật ký có đủ các lần bơm lúc offline.
 
 HỎI–ĐÁP:
 - Biểu đồ dưới là gì? → Số bản ghi đang chờ trong bộ đệm theo thời gian: tăng đều khi mất mạng, về 0 khi gửi bù xong.
@@ -204,8 +246,10 @@ HỎI–ĐÁP:
 
 ## Slide 20: Tổng hợp kết quả
 
+NGƯỜI NÓI: Khôi
 NÓI:
-- T1–T5 đều đạt. Deep Sleep chạy được. Broker TLS đạt: ESP32 nối được, các kiểu truy cập trái phép bị chặn.
+Tóm lại, cả 5 bài thử đều đạt. Lệnh tới trong khoảng 0,3 giây; lỗi cảm biến được phát hiện và khóa bơm đúng; mất mạng vẫn tưới và gửi bù đủ.
+Deep Sleep và broker TLS cũng chạy được. Các bài thử T1 đến T5 làm khi còn dùng broker công cộng, sau đó nhóm đã thử lại trên broker TLS.
 
 HỎI–ĐÁP:
 - T2 đo 0,3 s thế nào? → App ghi thời điểm bấm, đến khi dữ liệu từ thiết bị báo đúng trạng thái mới thì tính thời gian. 6/6 lệnh tới.
@@ -213,8 +257,10 @@ HỎI–ĐÁP:
 
 ## Slide 21: Vấn đề phát hiện khi chạy thật
 
+NGƯỜI NÓI: Khôi
 NÓI:
-- Đây là phần nhóm thấy giá trị nhất: chạy trên mạch thật tìm ra các lỗi mô phỏng không thấy được, và đã sửa hết.
+Chạy thật giúp nhóm tìm ra 3 lỗi mà mô phỏng không thấy.
+Một: rớt Wi-Fi làm mất một bản ghi, sửa bằng gửi lại 3 bản cuối. Hai: Wi-Fi không có Internet làm bơm chạy 5 giây thay vì 2, sửa bằng hẹn giờ phần cứng. Ba: ở chế độ ngủ, lệnh bị coi là cũ và bỏ, sửa bằng nới ngưỡng thời gian.
 
 HỎI–ĐÁP:
 - Lỗi mất bản ghi khi rớt Wi-Fi? → Kết nối TCP "chết lửng": thư viện vẫn báo gửi được nhưng gói tin không tới broker. Sửa bằng gửi lại 3 bản cuối khi nối lại, backend bỏ bản trùng.
@@ -223,9 +269,10 @@ HỎI–ĐÁP:
 
 ## Slide 22: Deep Sleep
 
+NGƯỜI NÓI: Khôi
 NÓI:
-- Chế độ tiết kiệm: thức dậy đo, quyết định, gửi rồi ngủ. Bộ đệm và giờ bơm giữ trong RTC RAM nên ngủ dậy vẫn nhớ.
-- Đánh đổi: lệnh từ app phải chờ tới lần thức sau. Đang Thủ công hoặc đang bơm thì không ngủ.
+Để hướng tới chạy pin, ESP32 thức dậy đo, quyết định, gửi rồi ngủ tiếp. Dữ liệu cần nhớ được giữ trong RTC RAM, lệnh tới lúc ngủ được broker giữ hộ.
+Đánh đổi là lệnh có thể trễ một chu kỳ ngủ, nên khi đang Thủ công hoặc đang bơm thì không ngủ. Với TLS, mỗi lần thức chỉ 2,5 đến 3,2 giây.
 
 HỎI–ĐÁP:
 - Ngủ thì lệnh đi đâu? → Broker giữ hộ nhờ phiên bền và QoS 1, ESP32 thức dậy là nhận.
@@ -234,10 +281,10 @@ HỎI–ĐÁP:
 
 ## Slide 23: Deep Sleep có thật sự tiết kiệm? (ước tính)
 
+NGƯỜI NÓI: Khôi
 NÓI:
-- Mỗi lần thức tốn khá nhiều điện để nối lại Wi-Fi và MQTT, nên ngủ quá ngắn còn tốn hơn luôn thức. Điểm hòa vốn khoảng 10–20 giây.
-- Vì vậy nhóm tăng thời gian ngủ của demo từ 15 lên 60 giây. Bản thật ngủ 5 phút.
-- Đây là ước tính: thời gian thức đo thật, còn dòng điện lấy theo datasheet.
+Mỗi lần thức tốn điện để nối lại Wi-Fi, nên ngủ dưới khoảng 10 đến 20 giây còn tốn hơn luôn thức. Vì vậy demo ngủ 60 giây, bản thật 5 phút.
+Ước tính với mạch tối giản được khoảng 2,8 tháng pin, muốn 6 tháng phải ngủ 15 phút. Đây là ước tính vì nhóm chưa có pin và đồng hồ đo dòng.
 
 HỎI–ĐÁP:
 - Sao board hiện tại chỉ khoảng 12 ngày? → Board DevKit có IC ổn áp, đèn LED, chip USB luôn tốn điện kể cả khi ESP32 ngủ, cộng cảm biến đất luôn được cấp nguồn. Mạch tối giản bỏ các thứ này thì xuống khoảng 2,6 mA.
@@ -245,16 +292,19 @@ HỎI–ĐÁP:
 
 ## Slide 24: Hạn chế và hướng phát triển
 
+NGƯỜI NÓI: Khôi
 NÓI:
-- Nói thẳng các hạn chế: broker trên laptop, bộ đệm mất khi mất điện, chưa có pin và hộp chống nước, hệ số ngưỡng chưa chỉnh theo cây.
-- Hướng tiếp: broker lên máy chủ thật, đệm vào flash, tách nút cảm biến và nút bơm, thêm dự báo thời tiết.
+Hạn chế: broker chạy trên laptop, bộ đệm mất khi mất điện, chưa có pin và hộp chống nước, hệ số ngưỡng chưa chỉnh theo cây.
+Hướng phát triển: đưa broker lên máy chủ thật, lưu đệm vào flash, tách nút cảm biến chạy pin với nút bơm, thêm dự báo thời tiết để hoãn tưới khi sắp mưa.
 
 ## Slide 25: Phân công
 
+NGƯỜI NÓI: Khôi
 NÓI:
-- Giới thiệu phần việc từng người. Mã nguồn để công khai trên GitHub ở link dưới.
+Bạn Dương làm backend, cơ sở dữ liệu và JWT; em làm firmware, thuật toán và phần cứng; bạn Tú làm web và cảnh báo; bạn Toàn làm broker, chi phí và báo cáo. Mã nguồn có trên GitHub.
 
 ## Slide 26: Cảm ơn
 
+NGƯỜI NÓI: Khôi
 NÓI:
-- Cảm ơn thầy và các bạn đã lắng nghe. Nhóm sẵn sàng trả lời câu hỏi.
+Phần trình bày của nhóm đến đây là hết. Nhóm em cảm ơn thầy và các bạn đã lắng nghe, nhóm rất mong nhận được câu hỏi và góp ý ạ.

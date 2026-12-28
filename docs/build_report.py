@@ -170,7 +170,7 @@ bullet("Quyết định bật/tắt bơm ngay trên ESP32 (tự động hóa t�
 bullet("Cho phép điều khiển từ xa, lưu lịch sử và nhật ký bơm ghi rõ luật kích hoạt, cảnh báo khi có sự cố.")
 doc.add_heading("1.3. Phạm vi và kết quả đạt được", 2)
 para("Nhóm đã lắp một nút đo – tưới hoàn chỉnh trên phần cứng thật (ESP32, DHT22, cảm biến đất điện dung, BH1750, rơ-le, bơm mini) với một chậu cây, "
-     "chạy backend trên laptop, dashboard web và ứng dụng iPhone dạng PWA. Hệ thống đã được thử nghiệm qua 5 kịch bản trên mạch thật "
+     "chạy backend trên laptop, dashboard web và ứng dụng điện thoại dạng PWA. Hệ thống đã được thử nghiệm qua 5 kịch bản trên mạch thật "
      "(tưới tự động, điều khiển từ xa, đứt dây cảm biến đất, hỏng DHT22, mất Wi-Fi) và chế độ Deep Sleep cấp nguồn USB. "
      "Các phần chưa làm được nêu rõ ở mục 7: chưa có pin và hộp chống nước, broker riêng mới chạy trên laptop, tuổi pin mới là ước tính.")
 
@@ -201,7 +201,7 @@ table([["Lớp", "Thành phần", "Nhiệm vụ", "Giao thức ra"],
        ["1. Thiết bị", "ESP32 + DHT22, cảm biến đất, BH1750, rơ-le, bơm", "Đọc cảm biến mỗi 2 s, tính ngưỡng, quyết định bơm, gửi số đo", "MQTT qua TLS (cổng 8883), Wi-Fi 2.4 GHz"],
        ["2. Gateway", "Router Wi-Fi hoặc hotspot 4G; broker Mosquitto riêng (Docker, trên laptop)", "Đưa ESP32 ra Internet; broker chuyển tin theo topic", "MQTT"],
        ["3. Server", "Backend FastAPI + SQLite (chạy trên laptop)", "Subscribe broker, lưu CSDL, cấp REST API, kiểm tra JWT, gửi lệnh", "HTTP REST + JWT"],
-       ["4. Ứng dụng", "Dashboard web; app iPhone (PWA)", "Hiển thị số đo, biểu đồ, nhật ký, cảnh báo; điều khiển bơm", "HTTPS (Cloudflare Tunnel)"]],
+       ["4. Ứng dụng", "Dashboard web; app điện thoại (PWA)", "Hiển thị số đo, biểu đồ, nhật ký, cảnh báo; điều khiển bơm", "HTTPS (Cloudflare Tunnel)"]],
       [2.2, 4.6, 5.8, 3.4], "Các lớp của hệ thống", size=10)
 figure(f("sd_kien_truc.png"), "Sơ đồ khối của nút đo – tưới", 15)
 
@@ -302,17 +302,17 @@ para("Thiết bị bị coi là mất tín hiệu nếu backend không nhận te
      "Khi chạy công khai qua Cloudflare Tunnel, mật khẩu quản trị và khóa JWT được sinh ngẫu nhiên, lưu ở file không đưa lên Git, "
      "và các API đọc dữ liệu cũng yêu cầu JWT (PROTECT_READ=1). Mật khẩu chỉ được giữ dưới dạng băm PBKDF2-SHA256.")
 
-doc.add_heading("3.7. Ứng dụng web và iPhone", 2)
+doc.add_heading("3.7. Ứng dụng web và điện thoại", 2)
 para("Dashboard viết bằng HTML, JavaScript và Chart.js, không cần bước build. Trang gồm 4 thẻ số đo (thanh độ ẩm đất có vạch ngưỡng tưới hiện tại), "
      "khối máy bơm (trạng thái, luật đang áp dụng kèm giải thích, nút Tự động/Thủ công và Bật/Tắt bơm), biểu đồ lịch sử và nhật ký bơm. "
      "Khi gửi lệnh, trang đo thời gian tới khi dữ liệu từ thiết bị xác nhận trạng thái mới và hiện \"Thiết bị đã xác nhận sau X giây\".")
 figure(s("dashboard_final.png"), "Dashboard web với dữ liệu thực nghiệm ngày 24–25/12/2026", 15.5)
-para("Ứng dụng iPhone là chính trang web đó, cài lên màn hình chính bằng Safari (\"Thêm vào MH chính\") nhờ web app manifest, nên không cần máy Mac để build. "
+para("Ứng dụng điện thoại là chính trang web đó, cài lên màn hình chính từ trình duyệt (\"Thêm vào màn hình chính\") nhờ web app manifest, nên không phải viết app riêng cho từng hệ điều hành. "
      "Backend trên laptop được đưa ra Internet bằng Cloudflare Tunnel (HTTPS), nên điện thoại dùng 4G vẫn truy cập được.")
 p = doc.add_paragraph(); p.alignment = WD_ALIGN_PARAGRAPH.CENTER; p.paragraph_format.keep_with_next = True
 for n in ("app_iphone.png", "app_iphone_2.png"):
     if os.path.exists(s(n)): p.add_run().add_picture(s(n), width=Cm(5.5)); p.add_run("   ")
-caption("Hình", "Ứng dụng trên khung màn hình iPhone (390 × 844)")
+caption("Hình", "Ứng dụng trên khung màn hình điện thoại (390 × 844)")
 
 # ====================== 4. TRIỂN KHAI ======================
 doc.add_heading("3.8. Bảo mật", 2)
@@ -355,12 +355,12 @@ para(f"Mã nguồn: {REPO_URL}")
 # ====================== 5. THỰC NGHIỆM ======================
 doc.add_heading("5. Thực nghiệm trên mạch thật", 1)
 para("Thực nghiệm làm ngày 24/12/2026 với firmware DEMO_MODE 1 (bơm tối đa 2 s, nghỉ 60 s). ESP32 kết nối hotspot 4G của điện thoại, laptop chạy backend, "
-     "dashboard mở trên laptop và iPhone. Số liệu lấy từ log Serial (có giờ của máy tính) và CSDL backend (giờ ESP32 lấy qua NTP; hai đồng hồ lệch khoảng 4 s). "
+     "dashboard mở trên laptop và điện thoại. Số liệu lấy từ log Serial (có giờ của máy tính) và CSDL backend (giờ ESP32 lấy qua NTP; hai đồng hồ lệch khoảng 4 s). "
      "Video demo 2 phút 45 giây quay ngày 27/12/2026 trên broker riêng TLS (điều khiển từ điện thoại, lỗi cảm biến, tưới tự động, tắt/bật hotspot) "
      "nằm ở docs/video/demo_mach_that.mp4.")
 table([["#", "Bài thử", "Cách làm", "Kết quả mong đợi"],
        ["T1", "Tưới tự động", "Rút cảm biến đất khỏi chậu, lau khô", "Bơm 2 s, nghỉ 60 s, lặp lại; cắm lại thì dừng"],
-       ["T2", "Điều khiển từ xa", "Trên iPhone: Thủ công → Bật/Tắt bơm", "Rơ-le đổi trong ≤ 5 s, app xác nhận"],
+       ["T2", "Điều khiển từ xa", "Trên điện thoại: Thủ công → Bật/Tắt bơm", "Rơ-le đổi trong ≤ 5 s, app xác nhận"],
        ["T3", "Đứt dây cảm biến đất", "Rút dây AOUT", "S_SENSOR_FAULT, bơm bị khóa"],
        ["T4", "Hỏng DHT22", "Rút dây DHT22", "Sau 30 s S_SENSOR_FAULT"],
        ["T5", "Mất Wi-Fi", "Tắt hotspot, rút cảm biến đất, chờ ~3 phút, bật lại", "Bơm vẫn chạy; có mạng lại thì gửi bù đủ"]],
@@ -373,7 +373,7 @@ para("Khi rút cảm biến, độ ẩm đất giảm từ khoảng 39 % xuống
 figure(f("t1_tuoi_tu_dong.png"), "T1: độ ẩm đất, ngưỡng tưới và các lần bơm (dữ liệu CSDL)")
 
 doc.add_heading("5.2. T2 – Điều khiển từ xa", 2)
-para("Từ app trên iPhone (qua 4G và Cloudflare Tunnel), chuyển Thủ công rồi bật bơm 3 lần. Cả 6 lệnh đều tới ESP32 (log có dòng [CMD]); "
+para("Từ app trên điện thoại (qua 4G và Cloudflare Tunnel), chuyển Thủ công rồi bật bơm 3 lần. Cả 6 lệnh đều tới ESP32 (log có dòng [CMD]); "
      "rơ-le đổi trạng thái trong cùng giây với lệnh. App hiện \"Thiết bị đã xác nhận sau khoảng 0,3 giây\" (lần đo trước đó 0,25 s), "
      "đạt yêu cầu NFR2 ≤ 5 s. Lần bật để nguyên thì bơm tự tắt sau 2 s (M_MAX_RUNTIME); các lần khác tắt bằng nút.")
 
@@ -459,7 +459,7 @@ para("Kết luận: Deep Sleep chạy đúng về chức năng, nhưng với boa
 # ====================== 7. ĐÁNH GIÁ ======================
 doc.add_heading("7. Đánh giá", 1)
 table([["Yêu cầu", "Kết quả", "Ghi chú"],
-       ["FR1 Giám sát 4 thông số", "Đạt", "Dashboard và app iPhone, mạch thật"],
+       ["FR1 Giám sát 4 thông số", "Đạt", "Dashboard và app điện thoại, mạch thật"],
        ["FR2 Ngưỡng động", "Đạt", "8 test; C++ khớp Python trên 30.000 ca"],
        ["FR3 Tự động tại biên", "Đạt", "T1, T5: bơm vẫn chạy khi mất mạng"],
        ["FR4 Điều khiển từ xa", "Đạt", "T2"],

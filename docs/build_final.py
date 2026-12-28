@@ -173,7 +173,7 @@ for i, (t, sz, b, c) in enumerate([("Báo cáo cuối kỳ – Ngưỡng tưới
 # ---------------- nội dung ----------------
 s = new_slide("Nội dung")
 bullets(s, ["Bài toán và yêu cầu", "Thiết kế: kiến trúc 4 lớp, phần cứng, firmware, thuật toán ngưỡng động",
-            "Thiết kế: MQTT, backend, ứng dụng web và iPhone", "Bảo mật hệ thống", "Thực nghiệm trên mạch thật (T1–T5), video demo",
+            "Thiết kế: MQTT, backend, ứng dụng web và điện thoại", "Bảo mật hệ thống", "Thực nghiệm trên mạch thật (T1–T5), video demo",
             "Deep Sleep và ước tính năng lượng", "Đánh giá, hạn chế, hướng phát triển"], size=22, space=10)
 
 s = new_slide("Bài toán")
@@ -207,7 +207,7 @@ s = new_slide("Kiến trúc hệ thống 4 lớp")
 layers = [("1. Thiết bị", ["ESP32 + 3 cảm biến", "+ rơ-le, bơm"], "esp32.png"),
           ("2. Gateway", ["Wi-Fi / hotspot 4G", "+ Mosquitto (TLS)"], "router.png"),
           ("3. Server", ["FastAPI + SQLite", "(laptop, Docker)"], "server.png"),
-          ("4. Ứng dụng", ["Dashboard web", "App iPhone (PWA)"], "web.png")]
+          ("4. Ứng dụng", ["Dashboard web", "App điện thoại (PWA)"], "web.png")]
 top = 2.3
 duties = ["Đọc cảm biến mỗi 2 s, tự quyết định bơm, gửi số đo",
           "Đưa ESP32 ra Internet; broker chuyển tin theo topic",
@@ -311,11 +311,11 @@ table(s, 0.4, 3.85, [3.2, 8.2], [["API (FastAPI)", "Chức năng"],
       ["POST /api/cmd (cần JWT)", "Gửi lệnh xuống topic cmd"]], size=13, row_h=0.45)
 label(s, 0.4, 6.2, 11.4, "Broker: Mosquitto riêng (Docker), TLS 8883, gốc topic stm32nhom02/agri. CSDL SQLite: readings (khóa thiết bị + thời gian), events, status.", size=12, align=PP_ALIGN.LEFT, color="555555")
 
-s = new_slide("Ứng dụng: web và iPhone")
+s = new_slide("Ứng dụng: web và điện thoại")
 if shot("dashboard_final.png"): picture(s, shot("dashboard_final.png"), 0.3, 1.0, 7.3, 5.3)
 if shot("app_iphone.png"): picture(s, shot("app_iphone.png"), 7.8, 1.0, 2.0, 4.3)
 if shot("app_iphone_2.png"): picture(s, shot("app_iphone_2.png"), 9.9, 1.0, 2.0, 4.3)
-label(s, 7.7, 5.4, 4.3, "App iPhone = web cài lên màn hình chính (PWA), qua Cloudflare Tunnel", size=12, color="555555")
+label(s, 7.7, 5.4, 4.3, "App điện thoại = web cài lên màn hình chính (PWA), qua Cloudflare Tunnel", size=12, color="555555")
 
 # ---------------- bảo mật ----------------
 s = new_slide("Bảo mật hệ thống")
@@ -334,7 +334,7 @@ label(s, 0.4, 5.65, 11.4, "Đã thử trên broker: không tài khoản, sai m�
 s = new_slide("Kịch bản thực nghiệm trên mạch thật")
 table(s, 0.4, 1.1, [0.8, 3.2, 4.6, 2.8], [["#", "Bài thử", "Cách làm", "Cần thấy"],
       ["T1", "Tưới tự động", "Rút cảm biến khỏi đất, lau khô", "Bơm 2 s, nghỉ 60 s, lặp lại"],
-      ["T2", "Điều khiển từ xa", "Thủ công → Bật/Tắt bơm trên iPhone", "Rơ-le đổi, app xác nhận"],
+      ["T2", "Điều khiển từ xa", "Thủ công → Bật/Tắt bơm trên điện thoại", "Rơ-le đổi, app xác nhận"],
       ["T3", "Đứt dây cảm biến đất", "Rút dây AOUT", "S_SENSOR_FAULT, khóa bơm"],
       ["T4", "Hỏng DHT22", "Rút dây DHT22", "Sau 30 s khóa bơm"],
       ["T5", "Mất Wi-Fi", "Tắt hotspot 4G, rút cảm biến đất", "Bơm vẫn chạy, gửi bù khi có mạng"]], size=14, row_h=0.62)
@@ -346,7 +346,7 @@ if os.path.exists(VIDEO):
     vw = 7.6; vh = vw * 9 / 16
     picture(s, os.path.join(HERE, "video", "poster.png"), 0.4, 1.0, vw, vh)   # video để file riêng, không nhúng vào slide
     table(s, 8.2, 1.0, [0.8, 2.9], [["Phút", "Nội dung"],
-          ["0:00", "Mạch và app trên iPhone"],
+          ["0:00", "Mạch và app trên điện thoại"],
           ["0:35", "Bật bơm từ điện thoại"],
           ["0:56", "Rút dây cảm biến đất: app báo Lỗi, khóa bơm"],
           ["1:38", "Tắt hotspot, rút cảm biến đất: bơm tự bật"],
